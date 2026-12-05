@@ -1,26 +1,17 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-
+import { fileURLToPath } from 'node:url';
 export default defineConfig({
-  plugins: [react()],
+  plugins:[react()], base:'./', publicDir:false,
   server: {
-    proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:8787',
-        configure(proxy) {
-          proxy.on('error', (_error, _request, response) => {
-            if ('writeHead' in response && !response.headersSent) {
-              response.writeHead(503, { 'Content-Type': 'application/json' });
-              response.end(JSON.stringify({ error: {
-                code: 'FRAG_BACKEND_UNAVAILABLE',
-                issues: [],
-                message: 'FRAG backend is unavailable. Run npm run dev to start both services on localhost.',
-              } }));
-            }
-          });
-        },
-      },
-      '/plugins': 'http://127.0.0.1:8787',
+    host: '127.0.0.1',
+    fs: {
+      strict: true,
+      allow: ['src', 'node_modules', 'index.html'].map(path => fileURLToPath(new URL(path, import.meta.url))),
+      deny: ['.env', '.env.*', '*.{crt,pem,key}', '**/.git/**',
+        '**/{backend,local-sources,private,personal,imports,exports,real-data,.tmp,.agents,.codex,.local-runtime,.local-index,.local-plugins,.local-guidance,.local-acceptance}/**',
+        '**/AGENTS*.md', '*.{sqlite,sqlite3,db,csv,tsv,xls,xlsx}'],
     },
   },
+  build:{outDir:'.tmp/agents-dist',emptyOutDir:false},
 });

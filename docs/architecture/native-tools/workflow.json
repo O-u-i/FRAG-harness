@@ -1,0 +1,249 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "FRAG 1.15.0 - Native evidence handoff",
+    "locale": "en",
+    "animation": "none",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "native",
+        "label": "Native evidence loop",
+        "focus": [
+          "chat",
+          "agent",
+          "permission",
+          "read",
+          "pack",
+          "review",
+          "handoff",
+          "continue"
+        ],
+        "note": "On-demand tool results continue native research, not a second FRAG chat."
+      },
+      {
+        "id": "boundaries",
+        "label": "Source and delivery gates",
+        "focus": [
+          "settings",
+          "read",
+          "pack",
+          "review",
+          "handoff",
+          "memory",
+          "runs"
+        ],
+        "note": "Approve sources and review exact text. FRAG rechecks revisions before committing the handoff."
+      }
+    ]
+  },
+  "lanes": [
+    {
+      "id": "native",
+      "label": "VS Code Local Agent \u00b7 model and chat ownership"
+    },
+    {
+      "id": "evidence",
+      "label": "FRAG \u00b7 deterministic read-only evidence"
+    },
+    {
+      "id": "human",
+      "label": "Human management \u00b7 not a second chat"
+    }
+  ],
+  "mainPath": [
+    "chat",
+    "agent",
+    "permission",
+    "read",
+    "pack",
+    "review",
+    "handoff",
+    "continue"
+  ],
+  "nodes": [
+    {
+      "id": "chat",
+      "lane": "native",
+      "col": 0,
+      "type": "frontend",
+      "label": "Native Chat",
+      "sublabel": "Human request",
+      "width": 132
+    },
+    {
+      "id": "agent",
+      "lane": "native",
+      "col": 1,
+      "type": "backend",
+      "label": "Local Agent",
+      "sublabel": "Choose tools on demand",
+      "width": 132
+    },
+    {
+      "id": "permission",
+      "lane": "native",
+      "col": 2,
+      "type": "security",
+      "label": "Tool Permission",
+      "sublabel": "VS Code policy",
+      "width": 132
+    },
+    {
+      "id": "continue",
+      "lane": "native",
+      "col": 5,
+      "type": "frontend",
+      "label": "Resume Agent",
+      "sublabel": "Research or answer",
+      "width": 132
+    },
+    {
+      "id": "read",
+      "lane": "evidence",
+      "col": 2,
+      "type": "backend",
+      "label": "Scoped Evidence",
+      "sublabel": "Local index or FC",
+      "width": 132
+    },
+    {
+      "id": "pack",
+      "lane": "evidence",
+      "col": 3,
+      "type": "security",
+      "label": "Context Pack",
+      "sublabel": "Redact and fit bytes",
+      "width": 132
+    },
+    {
+      "id": "review",
+      "lane": "evidence",
+      "col": 4,
+      "type": "security",
+      "label": "Human Review",
+      "sublabel": "Preview and fit tokens",
+      "width": 132
+    },
+    {
+      "id": "handoff",
+      "lane": "evidence",
+      "col": 5,
+      "type": "security",
+      "label": "Commit Handoff",
+      "sublabel": "Recheck scope and bytes",
+      "width": 132
+    },
+    {
+      "id": "runs",
+      "lane": "human",
+      "col": 5,
+      "type": "database",
+      "label": "Tool Runs",
+      "sublabel": "Final pack or safe status",
+      "width": 132
+    },
+    {
+      "id": "settings",
+      "lane": "human",
+      "col": 1,
+      "type": "security",
+      "label": "Source Settings",
+      "sublabel": "Approve + manual index",
+      "width": 132
+    },
+    {
+      "id": "memory",
+      "lane": "human",
+      "col": 3,
+      "type": "database",
+      "label": "Reviewed Memory",
+      "sublabel": "Human-pinned versions",
+      "width": 132
+    }
+  ],
+  "edges": [
+    {
+      "from": "chat",
+      "to": "agent"
+    },
+    {
+      "from": "agent",
+      "to": "permission"
+    },
+    {
+      "from": "permission",
+      "to": "read"
+    },
+    {
+      "from": "read",
+      "to": "pack"
+    },
+    {
+      "from": "pack",
+      "to": "review"
+    },
+    {
+      "from": "review",
+      "to": "handoff"
+    },
+    {
+      "from": "handoff",
+      "to": "continue",
+      "role": "return",
+      "label": "tool result"
+    },
+    {
+      "from": "continue",
+      "to": "permission",
+      "role": "return",
+      "variant": "dashed",
+      "label": "more evidence"
+    },
+    {
+      "from": "handoff",
+      "to": "runs",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "from": "settings",
+      "to": "read",
+      "variant": "security",
+      "role": "branch"
+    },
+    {
+      "from": "memory",
+      "to": "pack",
+      "variant": "dashed",
+      "role": "branch"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Native ownership",
+      "items": [
+        "No Send interception or composer replacement",
+        "No generic FRAG model loop or checkpointer"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Evidence boundary",
+      "items": [
+        "Local files are indexed manually; financial reads use FC",
+        "16 KiB plus token fitting; required evidence stays whole"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Exact handoff",
+      "items": [
+        "Review before counting; review again if the result changes",
+        "Completed Runs do not prove native receipt or answer quality"
+      ]
+    }
+  ]
+}

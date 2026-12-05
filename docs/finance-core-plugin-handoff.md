@@ -1,17 +1,89 @@
-# Finance Core plugin handoff
+# Finance Core reader · FRAG 1.15.0
 
-The FRAG host and synthetic package are implemented in this repository. Finance Core has produced a local optional v1.0.0 archive with SHA-256 `d9faa77f88d414b75f3db21811567f1e5a8a342c52327a54c50d30e3e41faf25`. FRAG verified and installed that archive against plugin protocol 1 and FC API 3.1.1. Host and adapter checks use synthetic FC responses; live FC and real Vault integration remain a separate acceptance gate.
+FRAG 1.15.0 consumes the existing Finance Core **3.13.0 / API 3.12.0**
+read contract through the official **reader 1.12.0 / protocol 2**. Finance
+Core was not changed by this integration. The Host bundles the exact reader
+and prepares it without granting access. FRAG also works without Finance Core.
 
-The original Finance Core production handoff is retained below as the artifact contract.
+## Install and connect
 
-```text
-READ_ONLY first: inspect Finance Core 3.1.1, its AGENTS.md, released /api/v3 contracts, Demo UI, and release process. Do not edit FRAG.
+1. Use the [matching FRAG Host and VSIX](../README.md#first-install). Start the standalone Finance Core app.
+2. In FC **Settings → Read-only connections → New connection**, choose one Vault and a read ceiling, then create the connection. Open **FRAG configuration** and **Copy FRAG configuration**. Reopen a reveal-enabled connection under **Issued access** if necessary.
+3. In VS Code run **FRAG: Connect Finance Core**, then **Import copied FC configuration**. Alternatively, choose **Choose local FC auth file…** for a local UTF-8 file containing the complete FC export. The export already includes the Workspace ID, token and loopback endpoints. Do not paste it in Chat or type individual variables into FRAG.
+4. Review the Vault and FC grant in FRAG Settings. Select the smaller subset, check the approval box, then **Save authorization**. Use **Select current ordinary items** only if that whole set is intended. Reports need exact dates, and each Portfolio Review needs explicit selection on both sides. No FC index build is needed.
 
-After this FC task receives its own writable scope and IMPLEMENT_APPROVED, create an optional, versioned FRAG-harness plugin release artifact in the Finance Core repository. Keep FC domain, application, API, database, and standalone UI independently runnable; no FC runtime module may import FRAG. Package a read-only dashboard adapter, bounded read-only Workspace record-source adapter, frontend bundle, and FRAG plugin manifest. Provide SHA-256 for the archive and declare compatible FRAG plugin protocol and FC API versions. Use existing FC 3.1.1 /api/v3/health, Workspace dashboard, and selected-record read contracts; propose an additive versioned endpoint only if those contracts cannot support bounded selection. FRAG Journal actions must open FC's own UI, where FC performs authentication and all writes.
+Import checks FC health, token scope, the one active Vault and catalog
+metadata before replacing the project-private `fc.env`. It does not prefetch
+amounts, holdings or reports. A failed import does not overwrite a valid
+previous connection. A different connection or externally edited `fc.env`
+requires fresh review and FRAG approval. **Check saved connection** refreshes
+metadata; it does not expand approval or read details. If it cannot validate
+the live grant, a new read or pending handoff cannot proceed.
 
-The archive must contain exactly manifest.json, adapter.py, and ui.js at its root. The manifest declares id finance-core, protocolVersion 1, semantic version, minHostVersion 1.0.0, fcApiVersion 3.1.1, and SHA-256 hashes in files for ui.js and adapter.py. adapter.py exports create_router() with GET/HEAD routes only under /api/plugins/finance-core/, including GET dashboard and GET scopes; it also exports read_evidence(workspace_id, record_ids). That function returns exactly one dict per requested ID with recordId, label, text, and revision, and refuses invalid Workspace scope or more than ten IDs. ui.js exports mount(element, { apiBase }) and renders a read-only dashboard with an action opening FC's own UI for Journal changes. FC credentials remain backend-only.
+The secret stays in extension/backend memory or the protected private file,
+not the management Webview, evidence packs or Git. Keep the source export and
+clipboard private. Do not attach credentials to bug reports or grant broader
+ACLs to repair a failed import. `FC_ARTIFACT_OR_CONFIG_INVALID` can also mean a
+reader mismatch, invalid private file, revoked grant or unreachable FC.
 
-Test installation artifact integrity, compatibility failure, Workspace isolation, bounded reads, dashboard values, disabled/unavailable FC behavior, and absence of finance credentials in browser assets. Use synthetic fixtures only. Do not access real Vault data, copy FC SQLite, edit FRAG, commit, push, tag, or publish. Return the exact archive contract, test results, diff, and required compatible versions for FRAG integration.
-```
+## What the tool can read
 
-Cross-repo impact: NONE. Contract change: NONE. Other repo status: NOT_TOUCHED. Required compatible version: FRAG host >=1.0.0, plugin protocol 1, and FC API 3.1.1. The local archive is installed, while live FC acceptance is pending.
+| Operation | Contract |
+| --- | --- |
+| `list` | At most 10 metadata matches per page from the **saved FRAG subset ∩ live FC grant**. Filter by `query` (label, kind, segment or exact record ID), `kind` or `page`. This does not read balances or other financial details. |
+| `read` | One exact `workspaceId` and 1–10 selected `recordIds`. Each returned FC record is whole required evidence. If the result is too large, try fewer IDs; if a single item still does not fit, inspect it directly in FC. |
+
+FRAG stores up to 500 explicitly approved records. New items do not become
+approved just because the FC token covers future items. A change in connection,
+grant, source revision or record content can invalidate a pending handoff.
+The confirmed payload and live authorization are checked again before delivery.
+FC's `all`, `living`, `investment` and `selected` grants are ceilings for one
+Vault. Report permissions apply to the named aggregate, not just checked accounts.
+
+| Record | Evidence and limits |
+| --- | --- |
+| `finance-item:account:<id>` | FC account metadata, recorded balance observations with amount, currency, date and confirmation, plus the selected account's scoped posting lines/repayment facts where available. Posting lines do not establish a current balance, and are not whole Journal entries. |
+| `finance-item:portfolio-review:<receipt-id>` | Individually approved review receipt, review/checkpoint context, and FC-computed holdings and P&L for its dated scope. A missing quote or result stays unknown; review checkpoint counts are not an investment goal completion percentage. |
+| `monthly-review:YYYY-MM` | Whole Journal summary for a completed anchor month and its two predecessors. Recorded cash movement and recognized income/expense are distinct. |
+| `month-to-date:YYYY-MM-DD` | Whole Journal summary for that month's first day through the exact approved cutoff. Partial month, posted activity only; unrecorded days are unknown. |
+| `economic-evidence:YYYY-MM-DD:YYYY-MM-DD` | Gross recorded stock, debts and dated obligations, separate by segment and currency, with observation dates and coverage. Horizon 1–366 days. Not free cash, a forecast, or a complete balance sheet. |
+| Other selected `finance-item:` IDs | Safe FC projections such as assets, cash-flow plans, arrangements and transfer observations. No arbitrary SQL, owner routes, raw backups or writes. |
+
+FC owns the Vault database, decimal amounts, calculations and the standalone
+UI. FRAG does not convert or merge currencies, reconstruct financial facts from
+raw postings, fill missing balances with zero or offer financial actions.
+
+## First real Vault Runs
+
+These are **user-operated** checks. Verify the actual Vault and native
+model/provider before using private evidence. Approve the exact local preview
+before token counting/handoff, and approve again if fitting changes the payload.
+If a disclosure is not intended, cancel rather than switch to a different tool
+to bypass approval.
+
+1. **Account:** “Use `frag_fc_read` to find and read this approved account. What is its latest recorded balance? Include amount, currency, observation date, confirmation status and evidence ID. If there is no balance observation, say so.”
+2. **Investment:** “Use my approved Portfolio Review for this period. Summarize the recorded holdings and realized/unrealized P&L by currency, with dates and missing values. Distinguish review progress from progress toward a financial goal.”
+3. **Outside scope:** Ask for an unapproved account or a review date with no evidence. The answer should state what could not be read, without broadening the grant, guessing or using zero.
+
+Open **FRAG: Open Runs** and compare the completed **read**, not just the
+discovery Run, with the standalone FC UI. Inspect the exact evidence text,
+source/revision and `requiredEvidenceIds`. FRAG does not grade the native
+answer. A completed Run is not evidence of model receipt or actual financial
+completeness.
+
+## Integrity and rollback
+
+Reader 1.12.0 requires minimum Host 1.13.4; use the matching 1.15.0 pair for
+this workflow. The archive SHA-256 is
+`44beb0b0de95cc5fad3d5598bde29c3434295c8b95912116ca1b8671712c3886`.
+The installed three-file digest is
+`92e81f817052c773fcfa18dab9d56872cbf73044500862376cf6f7efd62da627`.
+FRAG checks the exact package before execution and reads; `ui.js` is verified
+but not mounted. No floating version or unrestricted legacy-token fallback.
+
+To stop FC evidence, uncheck **Enable this source** and save, or revoke the
+grant in FC **Issued access**. Completed history is retained. Before a
+reviewed downgrade, disable the source, stop the backend and keep the old
+matching Host/VSIX and a private state backup. A previous reader pin is not
+compatible merely because its Host starts. Do not delete state, rewrite
+history, or substitute broader credentials for a failed compatibility check.

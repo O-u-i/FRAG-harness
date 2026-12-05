@@ -1,137 +1,226 @@
-from __future__ import annotations
-
-import asyncio
+"""Private loopback API for the extension; not a standalone browser application."""
+from asyncio import get_running_loop
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-
-from dotenv import load_dotenv
+import hmac
+from uuid import uuid4
 from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError, ResponseValidationError
-from fastapi.responses import FileResponse, JSONResponse
-from starlette.exceptions import HTTPException as StarletteHttpException
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+from frag_api import errors
+from frag_api.fc_connection import authorized_records, configured_reader, import_configuration, ensure_bundled_reader
+from frag_api.fc_reader import _checked_package
+from frag_api.request_spec import fingerprint, strict_json
+from frag_api.repositories.tool_store import ToolStore
+from frag_api.repositories.workflow_store import WorkflowStore
+from frag_api.schemas import memory as m
+from frag_api.schemas.native import SourceProfile, SearchInput, ReadInput, FcInput, CompleteInput, ToolRun, RunLookupInput, PlanConfirmationInput
+from frag_api.services.context_source_service import ContextSourceError
+from frag_api.services.evidence_tools import EvidenceTools, PREVIEW_SECONDS
+from frag_api.services.runtime_policy import redact_value
 
-from frag_api.errors import (
-    HarnessSourceError, PluginValidationError, RagFingerprintError, RagIndexBuildError,
-    RagIndexNotReadyError, RagIndexStaleError, RagNotReadyError, RagOutputError,
-    RagProviderError, RequestContractError,
-)
-from frag_api.http import BodyLimitMiddleware, error_response, issue_path
-from frag_api.plugin_host import DEFAULT_PLUGIN_ROOT, load_plugin
-from frag_api.routers.context_sources import router as sources_router
-from frag_api.routers.harness import router as harness_router
-from frag_api.routers.health import router as health_router
-from frag_api.routers.plugins import router as plugins_router
-from frag_api.routers.rag import router as rag_router
-from frag_api.services.context_source_service import ContextSourceService
-from frag_api.services.harness_service import HarnessService
-from frag_api.services.rag_service import RagService, create_rag_service
+VERSION = "1.15.0"
+ERROR_CODES = {
+    errors.PolicyRejectedError: (403, "POLICY_REJECTED"),
+    errors.RuntimeConflictError: (409, "REVISION_CONFLICT"),
+    errors.RuntimeNotFoundError: (404, "NOT_FOUND"),
+    errors.RagIndexNotReadyError: (409, "INDEX_NOT_BUILT"),
+    errors.RagIndexStaleError: (409, "INDEX_STALE_REFRESH_REQUIRED"),
+    errors.RagIndexBuildError: (409, "INDEX_INVALID_REBUILD_REQUIRED"),
+    errors.PluginValidationError: (409, "FC_ARTIFACT_OR_CONFIG_INVALID"),
+    ContextSourceError: (422, "SOURCE_UNREADABLE"),
+    ValidationError: (422, "INVALID_INPUT"),
+    ValueError: (422, "INVALID_INPUT"),
+}
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+def error_reply(error):
+    status, code = ERROR_CODES.get(type(error), (500, "LOCAL_OPERATION_FAILED"))
+    return JSONResponse({"error": {"code": code}}, status_code=status)
 
-
-def create_app(
-    *,
-    context_source_root: str | Path | None = None,
-    rag_service: RagService | None = None,
-    harness_service: HarnessService | None = None,
-    rag_index_path: str | Path | None = None,
-    rag_source_root: str | Path | None = None,
-    rag_eval_path: str | Path | None = None,
-    plugin_root: str | Path = DEFAULT_PLUGIN_ROOT,
-) -> FastAPI:
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        source_service = ContextSourceService(
-            context_source_root or Path(__file__).resolve().parents[2] / "local-sources"
-        )
-        app.state.context_source_service = source_service
-        app.state.harness_service = harness_service or HarnessService(source_service, plugin=plugin)
-        app.state.rag_service = rag_service or create_rag_service(
-            **({"index_path": rag_index_path} if rag_index_path is not None else {}),
-            source_root=rag_source_root,
-            eval_path=rag_eval_path,
-        )
-        yield
-
-    app = FastAPI(title="FRAG-harness API", version="1.1.0", lifespan=lifespan)
-    app.add_middleware(BodyLimitMiddleware)
-    app.state.plugin_root = Path(plugin_root)
-    app.state.plugin_hidden = False
-    app.state.plugin_management_lock = asyncio.Lock()
-
-    @app.middleware("http")
-    async def hide_deactivated_plugin(request: Request, call_next):
-        path = request.url.path
-        if app.state.plugin_hidden and (
-            path.startswith("/api/plugins/finance-core/")
-            or path == "/plugins/finance-core/ui.js"
-        ):
-            return error_response(404, "NOT_FOUND", "Endpoint was not found.")
-        return await call_next(request)
-    plugin = None
-    plugin_error = False
+def create_app(state: Path, secret: str, *, installation: Path | None = None):
+    if len(secret) < 32:
+        raise ValueError("An ephemeral extension token is required.")
+    store = ToolStore(state / "runtime.sqlite3")
     try:
-        plugin = load_plugin(Path(plugin_root))
-    except PluginValidationError:
-        plugin_error = True
-    app.state.plugin = plugin
-    app.state.plugin_error = plugin_error
-    app.include_router(health_router)
-    app.include_router(sources_router)
-    app.include_router(harness_router)
-    app.include_router(rag_router)
-    app.include_router(plugins_router)
-    if plugin is not None:
-        app.include_router(plugin.router)
-        @app.get("/plugins/finance-core/ui.js", include_in_schema=False)
-        def plugin_ui() -> FileResponse:
-            return FileResponse(plugin.directory / "ui.js", media_type="text/javascript")
+        if installation is not None:
+            # Obtain the project's sole-owner lease before changing reader files.
+            ensure_bundled_reader(installation, state)
+        fc = configured_reader(state)
+        fc_state = ('connected' if fc else 'connection_required') if _checked_package(state / 'plugins', 'finance-core') else 'not_installed_or_disabled'
+    except (errors.PluginValidationError, OSError, ValueError):
+        fc, fc_state = None, "connection_required"
+    tools = EvidenceTools(store, state / "rag/native", fc)
+    workflows = WorkflowStore(store)
+    expiry_timers = {}
+    selection_nonce = uuid4().hex
 
-    @app.exception_handler(RequestContractError)
-    async def contract_error(_request: Request, error: RequestContractError) -> JSONResponse:
-        return error_response(422, "INVALID_REQUEST", "The request does not match its contract.", error.issues)
+    def schedule_expiry(run_id):
+        def expire():
+            expiry_timers.pop(run_id, None)
+            tools.expire_preview(run_id)
+        expiry_timers[run_id] = get_running_loop().call_later(PREVIEW_SECONDS, expire)
 
-    @app.exception_handler(RequestValidationError)
-    async def validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
-        if any(item.get("type") == "json_invalid" for item in error.errors()):
-            return error_response(400, "MALFORMED_JSON", "Request body contains malformed JSON.")
-        issues = [{"path": issue_path(tuple(item.get("loc", ()))), "message": str(item.get("msg", "Invalid value."))}
-                  for item in error.errors()]
-        return error_response(422, "INVALID_REQUEST", "The request does not match its contract.", issues)
+    def clear_expiry(run_id):
+        timer = expiry_timers.pop(run_id, None)
+        if timer:
+            timer.cancel()
 
-    @app.exception_handler(ResponseValidationError)
-    async def response_error(_request: Request, _error: ResponseValidationError) -> JSONResponse:
-        return error_response(500, "INVALID_SERVER_DATA", "The service returned invalid data.")
+    def connection_revision(candidate, options):
+        # Opaque, process-scoped management reference; never expose a credential digest.
+        return fingerprint([selection_nonce, candidate.approval_binding,
+            options["workspace"], options["readGrant"], options["items"]])
 
-    failures = {
-        HarnessSourceError: (422, "HARNESS_SOURCE_INVALID", "Selected evidence is unavailable or exceeds the budget."),
-        RagIndexNotReadyError: (409, "RAG_INDEX_NOT_READY", "Build the demo index before searching."),
-        RagIndexStaleError: (409, "RAG_INDEX_STALE", "The source changed; rebuild the index."),
-        RagIndexBuildError: (500, "RAG_INDEX_BUILD_FAILED", "The index could not be built."),
-        RagFingerprintError: (409, "CONTEXT_CHANGED", "The preview changed or its approval was already used."),
-        RagNotReadyError: (503, "LLM_NOT_CONFIGURED", "Both model routes must be configured."),
-        RagProviderError: (502, "LLM_PROVIDER_FAILED", "A model provider failed."),
-        RagOutputError: (502, "INVALID_LLM_OUTPUT", "A model result failed validation."),
-    }
-    for error_type, (status, code, message) in failures.items():
-        async def handler(_request: Request, _error: Exception, s=status, c=code, m=message):
-            return error_response(s, c, m)
-        app.add_exception_handler(error_type, handler)
+    def connection_metadata(candidate, options):
+        return redact_value({**options, 'approvalCurrent': store.fc_approval_binding() == candidate.approval_binding,
+            'connectionRevision': connection_revision(candidate, options)},
+            tools.redaction_secrets)
 
-    @app.exception_handler(StarletteHttpException)
-    async def http_error(_request: Request, error: StarletteHttpException) -> JSONResponse:
-        if error.status_code == 405:
-            return error_response(405, "METHOD_NOT_ALLOWED", "Method is not allowed.",
-                                  headers={"Allow": error.headers.get("Allow", "") if error.headers else ""})
-        if error.status_code == 404:
-            return error_response(404, "NOT_FOUND", "Endpoint was not found.")
-        return error_response(error.status_code, "HTTP_ERROR", "Request could not be completed.")
-
-    @app.exception_handler(Exception)
-    async def internal_error(_request: Request, _error: Exception) -> JSONResponse:
-        return error_response(500, "INTERNAL_SERVER_ERROR", "The server could not complete the request.")
-
+    @asynccontextmanager
+    async def lifespan(_):
+        try:
+            yield
+        finally:
+            for timer in expiry_timers.values():
+                timer.cancel()
+            store.close()
+    app = FastAPI(title="FRAG Evidence Tools", version=VERSION, lifespan=lifespan,
+        docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.tools = tools
+    app.state.workflows = workflows
+    @app.middleware("http")
+    async def private_api(request: Request, call_next):
+        if request.headers.get("origin") or not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + secret):
+            return JSONResponse({"error": {"code": "PRIVATE_EXTENSION_API"}}, status_code=403)
+        body = bytearray()
+        async for part in request.stream():
+            body.extend(part)
+            if len(body) > 64 * 1024:
+                return JSONResponse({"error": {"code": "INPUT_TOO_LARGE"}}, status_code=413)
+        request._body = bytes(body)
+        try:
+            return await call_next(request)
+        except Exception as error:
+            return error_reply(error)
+    @app.post("/api/tools/{name}")
+    async def invoke(name: str, request: Request):
+        body = strict_json(await request.body())
+        if name == "complete":
+            complete = CompleteInput.model_validate(body)
+            try:
+                if complete.cancelled or complete.failure:
+                    return tools.complete(complete)
+                prepared = await run_in_threadpool(tools.check_completion, complete)
+                # Let a cancellation request win while evidence is revalidated. After the
+                # serialized commit cancellation cannot undo handoff or imply consumption.
+                if await request.is_disconnected():
+                    tools.finish_without_pack(complete.run_id, "cancelled", missing_ok=True)
+                    raise errors.RuntimeConflictError()
+                return tools.release(*prepared)
+            except Exception as error:
+                tools.finish_without_pack(complete.run_id, "failed",
+                    ERROR_CODES.get(type(error), (500, "LOCAL_OPERATION_FAILED"))[1], missing_ok=True)
+                raise
+            finally:
+                clear_expiry(complete.run_id)
+        schemas = {"frag_search": SearchInput, "frag_read": ReadInput, "frag_fc_read": FcInput}
+        methods = {"frag_search": tools.search, "frag_read": tools.read, "frag_fc_read": tools.fc_read}
+        if name not in schemas:
+            raise errors.RuntimeNotFoundError()
+        value = schemas[name].model_validate(body)
+        try:
+            pack = await run_in_threadpool(methods[name], value)
+        except Exception as error:
+            store.save(ToolRun(id=uuid4().hex, tool=name, input={},
+                createdAt=datetime.now(timezone.utc).isoformat(), status="failed",
+                errorCode=ERROR_CODES.get(type(error), (500, "LOCAL_OPERATION_FAILED"))[1]))
+            raise
+        schedule_expiry(pack["runId"])
+        if await request.is_disconnected():
+            tools.finish_without_pack(pack["runId"], "cancelled", missing_ok=True)
+            clear_expiry(pack["runId"])
+            raise errors.RuntimeConflictError()
+        return pack
+    @app.post("/api/manage/{action}")
+    async def manage(action: str, request: Request):
+        nonlocal fc_state
+        body = strict_json(await request.body())
+        if not isinstance(body, dict):
+            raise ValueError()
+        if action == "overview" and not body:
+            tools.expire_previews()
+            memory = tools.memory.records()
+            with store.connection() as db:
+                records = [{**item.model_dump(by_alias=True), "legacyReadOnly": not bool(db.execute("SELECT 1 FROM tool_runs WHERE id=?", (item.provenance_run_id,)).fetchone())} for item in memory]
+            state_label = fc_state
+            if tools.fc is not None:
+                try:
+                    tools.fc.check_file()
+                    state_label = ("saved_authorization" if tools.fc.approval_binding == store.fc_approval_binding()
+                        else "connected_selection_required")
+                except (errors.PluginValidationError, OSError):
+                    state_label = "connection_required"
+            return {"version": VERSION, "sources": store.profiles(), "runs": store.runs(),
+                "memory": records, "fcState": state_label, "workflowReceipts": workflows.receipts(),
+                "recommendations": {"available": False, "reasonCode": "CARRIER_UNAVAILABLE"}}
+        if action == 'fc-connection-import' and set(body) == {'configuration'}:
+            candidate, options = import_configuration(state, body['configuration'])
+            tools.fc = candidate
+            tools.redaction_secrets = tuple(dict.fromkeys((*tools.redaction_secrets, candidate.secret)))
+            return connection_metadata(candidate, options)
+        if action == 'fc-connection-check' and not body:
+            if tools.fc is None:
+                raise errors.PluginValidationError()
+            return connection_metadata(tools.fc, tools.fc.connection_options())
+        if action == "run-get":
+            return store.get(RunLookupInput.model_validate(body).run_id)
+        if action == "plan-confirm":
+            return tools.confirm_plan(PlanConfirmationInput.model_validate(body))
+        if action == "source-save":
+            connection = body.pop("connectionRevision", None)
+            profile = SourceProfile.model_validate(body)
+            binding = None
+            if profile.kind == "local":
+                if connection is not None:
+                    raise errors.PolicyRejectedError()
+                from frag_api.services.source_index import SourceIndex
+                SourceIndex(profile, tools.index_root)
+            elif profile.enabled:
+                candidate = tools.fc
+                if profile.fc_selection is None or candidate is None:
+                    raise errors.PolicyRejectedError()
+                options = candidate.connection_options()
+                if connection != connection_revision(candidate, options):
+                    raise errors.RuntimeConflictError()
+                if set(authorized_records(options, profile.fc_selection)) != set(profile.fc_selection.record_ids):
+                    raise errors.PolicyRejectedError()
+                binding = candidate.approval_binding
+            return store.save_profile(profile, fc_binding=binding)
+        if action in {"source-status", "source-build"} and set(body) == {"sourceId"} and isinstance(body["sourceId"], str):
+            index = tools.index(body["sourceId"])
+            return index.build() if action == "source-build" else index.status()
+        if action == "memory-candidate":
+            return tools.memory.candidate(m.MemoryCandidateRequest.model_validate(body))
+        if action == "memory-conflict":
+            return tools.memory.conflict(m.MemoryConflictRequest.model_validate(body))
+        if action == "memory-resolve":
+            return tools.memory.conflict(m.MemoryConflictResolutionRequest.model_validate(body), resolve=True)
+        if action == "memory-recommend":
+            value = m.MemoryRecommendRequest.model_validate(body)
+            return tools.memory.recommend(value.query, tools.memory.sources(store.get(value.run_id)))
+        if action.startswith("memory-") and isinstance(body.get("memoryId"), str):
+            memory_id = body.pop("memoryId")
+            if action == "memory-versions" and not body:
+                return tools.memory.versions(memory_id)
+            if action == "memory-revise":
+                return tools.memory.revise(memory_id, m.MemoryRevisionRequest.model_validate(body))
+            if action == "memory-promote":
+                return tools.memory.promote(memory_id, m.MemoryPromotionRequest.model_validate(body))
+            if action == "memory-retire":
+                return tools.memory.retire(memory_id, m.MemoryVersionRequest.model_validate(body))
+        raise errors.PolicyRejectedError()
+    @app.get("/api/health")
+    def health():
+        return {"service": "frag-harness", "serviceVersion": VERSION}
     return app
-
-
-app = create_app()

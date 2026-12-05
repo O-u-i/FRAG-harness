@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import sqlite3
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
 from frag_api.errors import RagIndexBuildError
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_RAG_INDEX_PATH = REPOSITORY_ROOT / ".local-index" / "rag.sqlite3"
-
 
 @dataclass(frozen=True)
 class IndexDocument:
@@ -65,7 +62,7 @@ class SearchRow:
 
 
 class RagIndexRepository:
-    def __init__(self, path: str | Path = DEFAULT_RAG_INDEX_PATH):
+    def __init__(self, path: str | Path):
         self.path = Path(path)
 
     def snapshot(self) -> IndexSnapshot:
@@ -73,31 +70,20 @@ class RagIndexRepository:
             return IndexSnapshot(0, 0, None, None)
         try:
             with self._connect() as connection:
+                connection.execute("BEGIN")
                 if not self._has_schema(connection):
                     return IndexSnapshot(0, 0, None, None)
-                metadata = dict(connection.execute("SELECT key, value FROM rag_meta"))
-                document_count = connection.execute(
-                    "SELECT COUNT(*) FROM rag_documents"
-                ).fetchone()[0]
-                chunk_count = connection.execute(
-                    "SELECT COUNT(*) FROM rag_chunks"
-                ).fetchone()[0]
-                return IndexSnapshot(
-                    document_count=document_count,
-                    chunk_count=chunk_count,
-                    source_hash=metadata.get("source_hash"),
-                    index_revision=metadata.get("index_revision"),
-                    schema_version=metadata.get("schema_version"),
-                )
+                return self._snapshot(connection)
         except sqlite3.Error as error:
             raise RagIndexBuildError() from error
 
     def rebuild(
         self,
-        document: IndexDocument,
+        documents: list[IndexDocument],
         chunks: list[IndexChunk],
         parents: list[IndexParent],
         index_revision: str,
+        manifest: dict,
     ) -> IndexSnapshot:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = self._connect()
@@ -115,18 +101,13 @@ class RagIndexRepository:
             connection.execute("DELETE FROM rag_chunks")
             connection.execute("DELETE FROM rag_parents")
             connection.execute("DELETE FROM rag_documents")
-            connection.execute(
+            connection.executemany(
                 """
                 INSERT INTO rag_documents
                   (document_id, dataset_id, source_id, source_hash, chunk_strategy_version)
                 VALUES (?, ?, ?, ?, 'markdown-hierarchy-v2')
                 """,
-                (
-                    document.document_id,
-                    document.dataset_id,
-                    document.source_id,
-                    document.source_hash,
-                ),
+                [(document.document_id, document.dataset_id, document.source_id, document.source_hash) for document in documents],
             )
             connection.executemany(
                 """INSERT INTO rag_parents
@@ -165,8 +146,9 @@ class RagIndexRepository:
                 "INSERT OR REPLACE INTO rag_meta (key, value) VALUES (?, ?)",
                 [
                     ("schema_version", "2"),
-                    ("source_hash", document.source_hash),
+                    ("source_hash", index_revision),
                     ("index_revision", index_revision),
+                    ("manifest", json.dumps(manifest, ensure_ascii=False)),
                 ],
             )
             connection.commit()
@@ -177,9 +159,12 @@ class RagIndexRepository:
             connection.close()
         return self.snapshot()
 
-    def search(self, match_expression: str, top_k: int) -> list[SearchRow]:
+    def search_snapshot(self, match_expression: str, top_k: int) -> tuple[IndexSnapshot, list[SearchRow], dict[str, IndexParent]]:
+        """Revision, hits and selected parents share one SQLite read transaction."""
         try:
             with self._connect() as connection:
+                connection.execute("BEGIN")
+                snapshot = self._snapshot(connection)
                 rows = connection.execute(
                     """
                     SELECT c.chunk_id, c.document_id, c.source_id, c.locator_id,
@@ -188,33 +173,41 @@ class RagIndexRepository:
                     FROM rag_chunks_fts
                     JOIN rag_chunks AS c ON c.chunk_id = rag_chunks_fts.chunk_id
                     WHERE rag_chunks_fts MATCH ?
-                    ORDER BY bm25_score ASC, c.ordinal ASC
-                    LIMIT ?
+                    ORDER BY bm25_score ASC, c.document_id ASC, c.ordinal ASC, c.chunk_id ASC
                     """,
-                    (match_expression, top_k),
-                ).fetchall()
-            return [SearchRow(*row) for row in rows]
+                    (match_expression,),
+                )
+                hits, seen = [], set()
+                for row in rows:
+                    hit = SearchRow(*row)
+                    if hit.parent_id in seen:
+                        continue
+                    hits.append(hit)
+                    seen.add(hit.parent_id)
+                    if len(hits) == top_k:
+                        break
+                parents = {}
+                for parent_id in dict.fromkeys(item.parent_id for item in hits):
+                    row = connection.execute(
+                        "SELECT parent_id, document_id, locator_id, locator_label, title_path, content "
+                        "FROM rag_parents WHERE parent_id = ?", (parent_id,),
+                    ).fetchone()
+                    if row is None:
+                        raise RagIndexBuildError()
+                    parents[parent_id] = IndexParent(*row)
+            return snapshot, hits, parents
         except sqlite3.Error as error:
             raise RagIndexBuildError() from error
 
-    def stale_residual_count(self, expected_chunks: list[IndexChunk]) -> int:
-        """Count stored chunks or FTS rows that do not match the current source build."""
-        expected = {(chunk.chunk_id, chunk.text_hash) for chunk in expected_chunks}
-        expected_fts = {chunk.chunk_id: chunk.search_text for chunk in expected_chunks}
-        try:
-            with self._connect() as connection:
-                stored = {
-                    (row["chunk_id"], row["content_hash"])
-                    for row in connection.execute(
-                        "SELECT chunk_id, content_hash FROM rag_chunks"
-                    )
-                }
-                fts_rows = list(connection.execute("SELECT chunk_id, content FROM rag_chunks_fts"))
-            fts_residuals = sum(expected_fts.get(row["chunk_id"]) != row["content"] for row in fts_rows)
-            fts_residuals += len(expected_fts) - len(fts_rows)
-            return len(stored - expected) + max(0, fts_residuals)
-        except sqlite3.Error as error:
-            raise RagIndexBuildError() from error
+    @staticmethod
+    def _snapshot(connection: sqlite3.Connection) -> IndexSnapshot:
+        metadata = dict(connection.execute("SELECT key, value FROM rag_meta"))
+        return IndexSnapshot(
+            document_count=connection.execute("SELECT COUNT(*) FROM rag_documents").fetchone()[0],
+            chunk_count=connection.execute("SELECT COUNT(*) FROM rag_chunks").fetchone()[0],
+            source_hash=metadata.get("source_hash"), index_revision=metadata.get("index_revision"),
+            schema_version=metadata.get("schema_version"),
+        )
 
     @staticmethod
     def _has_schema(connection: sqlite3.Connection) -> bool:

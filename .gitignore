@@ -12,7 +12,13 @@ tmp/
 .local-data/
 .local-index/
 .local-plugins/
+.local-runtime/
+.local-plan-b/
+.local-plan-e/
 .local-agent-context.json
+.local-guidance/
+.local-verification/
+.local-acceptance/
 .pytest_cache/
 *.tsbuildinfo
 vite.config.js
@@ -20,7 +26,11 @@ vite.config.d.ts
 
 # Local agent instructions and design tooling are outside the application.
 AGENTS.md
+AGENTS.override.md
 .agents/
+.codex/
+.github/agents/
+.github/skills/
 docs/codex-skills/
 scripts/check-skill-lock.mjs
 docs/history-transition.md
@@ -51,7 +61,6 @@ vite-dev.err.log
 *openai-key*
 *OpenAI-Key*
 *token*
-!src/styles/tokens.css
 *password*
 *credential*
 *credentials*
@@ -108,8 +117,6 @@ APIKey*
 *.tiff
 *.heic
 *.svg
-!docs/architecture/harness/*.svg
-!docs/architecture/rag-lab/*.svg
 *.zip
 *.7z
 *.rar
@@ -121,6 +128,9 @@ exports/
 real-data/
 attachments/
 
+# Reviewed synthetic Management screenshot only.
+!/docs/images/management.png
+
 # Local context sources: publish only the instructions, never local folder names or files.
 local-sources/**
 !local-sources/
@@ -129,3 +139,44 @@ local-sources/**
 # Keep source placeholder examples when intentionally created
 !.env.example
 !README.md
+
+# Original versioned KB plugin release artifact (three files, no private data).
+!docs/architecture/native-tools/*.svg
+
+# Only the matching delivery pair and checksum receipt belong in Git.
+/packages/*
+!/packages/v1.13.2/
+/packages/v1.13.2/*
+!/packages/v1.13.2/frag-host-1.13.2.zip
+!/packages/v1.13.2/frag-bridge-1.13.2.vsix
+!/packages/v1.13.2/receipt-1.13.2.json
+
+!/packages/v1.13.3/
+/packages/v1.13.3/*
+!/packages/v1.13.3/frag-host-1.13.3.zip
+!/packages/v1.13.3/frag-bridge-1.13.3.vsix
+!/packages/v1.13.3/receipt-1.13.3.json
+
+!/packages/v1.13.4/
+/packages/v1.13.4/*
+!/packages/v1.13.4/frag-host-1.13.4.zip
+!/packages/v1.13.4/frag-bridge-1.13.4.vsix
+!/packages/v1.13.4/receipt-1.13.4.json
+
+!/packages/v1.14.0/
+/packages/v1.14.0/*
+!/packages/v1.14.0/frag-host-1.14.0.zip
+!/packages/v1.14.0/frag-bridge-1.14.0.vsix
+!/packages/v1.14.0/receipt-1.14.0.json
+
+!/packages/v1.14.1/
+/packages/v1.14.1/*
+!/packages/v1.14.1/frag-host-1.14.1.zip
+!/packages/v1.14.1/frag-bridge-1.14.1.vsix
+!/packages/v1.14.1/receipt-1.14.1.json
+
+!/packages/v1.14.2/
+/packages/v1.14.2/*
+!/packages/v1.14.2/frag-host-1.14.2.zip
+!/packages/v1.14.2/frag-bridge-1.14.2.vsix
+!/packages/v1.14.2/receipt-1.14.2.json

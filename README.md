@@ -1,102 +1,278 @@
-# FRAG-harness v1.1.0
+# FRAG-harness 1.15.0
 
-FRAG-harness is a local application for governed evidence retrieval and two model API stages. It starts with no Finance Core installation, account, token, or database. The Context LLM compresses approved evidence; the Inference LLM produces a cited answer. Selection, redaction, token budgeting, approval, output validation, and citation checks are deterministic host code.
+A **local evidence harness for the native VS Code Agent**: read-only tools for
+authorized sources, bounded evidence packs, tool Runs and human-reviewed Memory.
+VS Code owns chat and models; FRAG is not a separate chat app or agent runtime.
 
-## What runs in the core
+[![Original code: MIT](https://img.shields.io/badge/original_code-MIT-blue.svg)](LICENSE)
+[![GitHub repository](https://img.shields.io/badge/GitHub-FRAG--harness-181717?logo=github)](https://github.com/O-u-i/FRAG-harness)
 
-The React interface offers Harness, RAG Lab, and Plugins. The FastAPI backend owns local source parsing, exact outbound previews, single-use approval tokens for each model stage, the two model routes, citation validation, and a rebuildable SQLite FTS5 index for a bundled synthetic RAG dataset. Fake model providers work offline. Real model API credentials live only in `backend/.env`.
+[Issues](https://github.com/O-u-i/FRAG-harness/issues) · [Pull requests](https://github.com/O-u-i/FRAG-harness/pulls)
 
-## Architecture review diagrams
+## Features
 
-These static SVG exports summarize the current host code. Each has a linked interactive HTML view and an editable Archify JSON specification under `docs/architecture/`. They are review documentation, not runtime telemetry or orchestration.
+- Search and read explicitly authorized local sources with revision-bound evidence.
+- Review the exact evidence before handoff, inspect completed Runs and pin human-reviewed Memory.
+- Optionally answer factual questions with approved Finance Core account, report and Portfolio Review evidence.
 
-### Harness
+FRAG reads existing files, whether real or supplied by another application. It
+does not create a synthetic workspace, write to Finance Core or run investment recommendations.
 
-The Harness path assembles only explicitly selected local excerpts or optional, bounded Finance Core records. The host controls redaction, exact outbound previews, approvals, and validation around the two model APIs. [Explore the Harness data flow](docs/architecture/harness/dataflow.html).
+## Stack
 
-![Harness data flow from selected evidence through the Context and Inference gates to human review](docs/architecture/harness/dataflow.svg)
+| Layer | Technology |
+| --- | --- |
+| Desktop integration | VS Code Language Model Tools, Node.js extension |
+| Management Webview | React 19, TypeScript, Vite |
+| Local backend | Python 3.12, FastAPI, SQLite FTS5 |
+| Optional finance | Finance Core 3.13.0, API 3.12.0, exact-pinned official reader 1.12.0 (protocol 2) |
 
-Each stage requires a separate exact-input preview and a single-use approval. The host re-reads evidence and checks the fingerprint before a call; invalid approval stops that stage. [Explore the Harness approval lifecycle](docs/architecture/harness/lifecycle.html).
+**Requirements:** Windows, VS Code 1.140+, PowerShell 7 (`pwsh`), `uv`, Python 3.12 and a tool-capable native model. Use one trusted local folder in your usual VS Code instance/profile.
 
-![Harness lifecycle with separate Context and Inference approval gates and human review](docs/architecture/harness/lifecycle.svg)
+## First install
 
-### RAG Lab
+**Use a matching build:** [build the current source](#development), or use
+`frag-host-1.15.0.zip`, `frag-bridge-1.15.0.vsix` and `receipt-1.15.0.json`
+from the same build's local `packages/v1.15.0/` directory. These files are not
+included in a source checkout. A package is not proof of installation or
+human acceptance.
 
-RAG Lab has a Build path and a query path. Explicit Build parses headings and title paths from the bundled synthetic Markdown file, recursively splits each section into overlapping small chunks, and stores child-to-parent relationships in a separate SQLite FTS5 index. Source or index-strategy changes require an explicit rebuild. A query ranks small chunks by retrieval `chunkId`; Preview deduplicates their parent sections and shows bounded parent context with a marked hit window and a distinct Context `evidenceId`. Search and Preview make no model call. [Explore the RAG index and retrieval flow](docs/architecture/rag-lab/dataflow.html).
-
-![RAG Lab flow from explicit synthetic indexing through FTS5 retrieval to an exact Context preview](docs/architecture/rag-lab/dataflow.svg)
-
-After retrieval, the optional answer path needs a ready index and retrieved evidence before Context Run. Context and Inference each require an exact input preview and independent one-time approval. The host checks compressed Context `evidenceId` values after the Context call and answer `evidenceIds` citations after the Inference call, before human review. [Explore the RAG query and approval lifecycle](docs/architecture/rag-lab/lifecycle.html).
-
-![RAG Lab lifecycle from a ready-index query through two approvals and citation checks to human review](docs/architecture/rag-lab/lifecycle.svg)
-
-Preview never calls a model. The first Run executes only the Context stage and returns validated compression plus the exact Inference instructions and input JSON for a second approval. Inference Run executes the second stage after approval. Tokens expire after ten minutes, are consumed once, and bind the displayed input to its source or index revision. Changed inputs and reused tokens are rejected. Provider credentials stay in the backend.
-
-## Start locally
-
-Requires Node.js, npm, Python 3.12, and `uv`. From the repository root:
-
-```powershell
-npm install
-uv sync --project backend --cache-dir .tmp/uv-cache
-npm run dev
-```
-
-Open `http://localhost:5173`; the backend listens on `http://127.0.0.1:8787`. To configure either model, copy `backend/.env.example` to the Git ignored `backend/.env` and set provider, model, and backend-only credentials. `fake` is the default for both stages. Put supported `.md`, `.txt`, `.html`, `.pdf`, `.docx`, `.csv`, or `.xlsx` files under `local-sources/`; the folder is ignored except for instructions and placeholders. Files are never automatically indexed by the product.
-
-The RAG Lab source is `shared/demo/rag/synthetic-risk-review.md`. English words and Chinese bigrams are indexed as keyword terms; there is no embedding or vector retrieval. KB notes are not a product source.
-
-Local caches, browser review profiles, and disposable test evidence under `.tmp/` have different retention rules. See the [temporary workspace guide](docs/tmp-workspace.md) before moving or cleaning them.
-
-## Optional Finance Core plugin
-
-The core has no Finance Core routes or navigation while the plugin is absent or disabled. A trusted plugin archive contains exactly `manifest.json`, `adapter.py`, and `ui.js`. Its manifest declares `id: finance-core`, `protocolVersion: 1`, its semantic version, `minHostVersion: 1.0.0`, `fcApiVersion: 3.1.1`, and SHA-256 hashes for both code files. The installer checks the pinned archive hash, bounded entry sizes, file hashes, and compatibility before activation. Installed code executes in the local backend, so install only a trusted release. Finance Core distributes the optional archive separately; synthetic tests verify the host without FC credentials or a live Vault.
+1. Obtain the Host ZIP, VSIX and receipt from the same build. Compare both files' SHA-256 hashes with that receipt, then put the ZIP and VSIX in Downloads.
+2. In **PowerShell 7**, extract the Host and run its installer:
 
 ```powershell
-# Official pinned GitHub release asset
-powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/install-plugin.ps1 -ReleaseUrl '<github-release-asset-url>' -ExpectedSha256 '<64-character-sha256>'
-
-# Or a separately obtained local archive
-powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/install-plugin.ps1 -ArchivePath './finance-core-plugin.zip' -ExpectedSha256 '<64-character-sha256>'
-
-# Disable without removing installed files
-powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/install-plugin.ps1 -Disable
-
-# Re-enable an installed version
-powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/install-plugin.ps1 -Enable
+$ErrorActionPreference = 'Stop'
+$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.15.0.zip'
+$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.15.0'
+Expand-Archive -LiteralPath $Zip -DestinationPath $Bundle
+pwsh -NoProfile -File (Join-Path $Bundle 'install-host.ps1')
 ```
 
-Restart FRAG after install or disable. The plugin supplies a read-only dashboard and scoped Workspace record choices. Journal and all other mutations open Finance Core's own UI. A selected Workspace and at most ten record IDs enter the host preview through a read-only FC `/api/v3` adapter; the host never opens FC SQLite or indexes the whole finance database. The FC token stays backend-only. The adapter checks FC 3.1.1 health and version before bounded reads. Installing the archive does not configure FC or establish live integration; that requires a separately reviewed local FC setup.
+The installer creates `%LOCALAPPDATA%/FRAG/host/1.15.0` and initializes locked Python dependencies. It refuses existing targets: retain failed installations for inspection and choose a new extraction folder if needed. Use the extracted bundle's installer, not the source checkout's copy.
 
-The local Plugins page also accepts a trusted ZIP and its published SHA-256 for installation, and offers Enable, Disable, and Uninstall controls when a package is on disk. These controls run the same pinned PowerShell installer. Uninstall removes all locally installed Finance Core plugin versions and the activation pointer, after confirming every version contains only the three expected files. A successful management action hides plugin routes for the rest of that server session. Restart FRAG to load or unload the package. The private Sites design preview cannot perform these local operations.
+3. In the **main VS Code window**, open your project. Run **Extensions: Install from VSIX**, select the matching VSIX, then **Developer: Reload Window**. Leave `frag.hostInstallation` empty for the default Host; an explicit old path overrides it.
+4. Select **Local → Agent → your model**. Test ordinary chat with FRAG tools disabled first. Keep credentials in VS Code's native secure settings.
+5. Create the sample file in [Usage](#usage) outside FRAG, or choose an existing nonsecret file. Run **FRAG: Open Settings**, set its directory and file scope, **Save authorization**, then **Build / Refresh index**. No source is discovered or indexed automatically.
+6. Enable `frag_search` and `frag_read` in Chat's tools picker, then try the example below.
+
+Saving a source permits preparation, not model handoff. Each result has a separate
+review. These controls do not sandbox the Agent's other tools.
+
+## Usage
+
+Before building the index, put a `demo.md` in a nonsecret folder with
+the sentence `The demo review happens on Friday.` Use source ID `kb`, then ask:
+
+> Use frag_search to find demo review in source kb. Use frag_read on the returned evidence, then answer: when does the demo review happen? Cite the evidence.
+
+Review each exact payload in the **FRAG · Review evidence** tab. Confirm the
+model/provider in native Chat before approving it. If token fitting removes
+evidence, review the resulting payload again. **FRAG: Open Runs** shows
+completed Search and Read results. Check the native answer separately against
+the cited file and section.
+
+### Use a local portfolio as evidence
+
+Add a source such as `portfolio` with the repository root and **Only exact
+files listed below**. Enter one concrete relative file per line: for example,
+the chosen Article edition's `index.md` or `paper.tex`, Literature note `.md`
+files, or the Architecture source `.md`. Keep private reviews, unpublished
+material you did not choose, financial captures, generated pages and build
+outputs off the list. Save and build the index, then ask the Agent to
+`frag_search` the `portfolio` source and `frag_read` the relevant matches.
+Evidence carries a file path, section or LaTeX line-range locator, and revision.
+FRAG does not compile LaTeX, follow includes or conflate different editions.
+
+Use the same tools with other directories. No Portfolio-specific tool or
+Skill is required. An optional native Skill can guide a repeatable research
+workflow; it does not grant access, alter the index or bypass payload review.
+
+## Management
+
+Open **FRAG: Open Settings** for Sources, **Runs** for evidence and **Memory** for
+reviewed background. The appearance button controls theme, density, motion and
+visible Run count. **Check index** shows readiness and document/chunk counts for
+a saved local source. Developer JSON is optional; historical workflow receipts
+are read-only and separate from evidence Runs. See the [management guide](docs/management-ui.md).
+
+## FRAG runtime settings
+
+| FRAG control | What it does |
+| --- | --- |
+| Search and Read | SQLite FTS5 ranks keyword matches using BM25, keeps distinct parent sections, and returns bounded excerpts. Read expands only IDs from a completed Search. This is not embedding search or model-based compression. |
+| `frag.evidenceMaxTokens` | Machine-scoped User Setting, per tool result. `0` uses the native budget if available; otherwise only the byte limit applies. A positive integer requires the native tokenizer and uses the smaller of the two budgets. |
+| Pack limits and review | Up to 16 KiB of redacted JSON. Optional evidence can be omitted by ID; required evidence and selected applicable Memory stay whole or the call fails. Review before any token counting; changed bytes require a second approval. Closing, cancelling or timing out refuses the pending payload. |
+| Storage and Host | `frag.privateStateRoot` selects the private storage container and `frag.hostInstallation` selects the versioned backend. Use **Folders & storage** to see effective locations before changing them. |
+
+If a call reports `TOOL_TOKEN_BUDGET_REQUIRES_TOKENIZER`, that invocation did
+not provide a native tokenizer. Leave the cap at `0` if the 16 KiB byte limit
+is sufficient for your workflow.
+
+VS Code owns the model, provider, chat, tool policy, model context window,
+reasoning, cost and final output. FRAG cannot verify the current model/provider
+identity, block native Send, control the provider's retention or measure total
+chat usage. A completed Run means FRAG finalized that evidence, not that the
+host consumed it or that the model's answer is correct.
+
+## Private state and location
+
+FRAG keeps source approvals, indexes, Runs, reviewed Memory, reader files and the
+optional secret `fc.env` **outside the source project and Host installation**.
+By default it uses VS Code's extension storage, with a separate
+`projects/<project-hash>/` directory for each canonical project path. On standard
+Windows VS Code this is usually:
+
+```text
+%APPDATA%/Code/User/globalStorage/frag-local.frag-bridge/projects/<project-hash>/
+```
+
+Portable builds and other VS Code editions/profiles may differ. Settings →
+**Folders & storage** shows the actual `runtime.sqlite3` and `rag/native` index
+directory. **FRAG: Open Private State Folder** opens the exact project directory
+in Explorer. The hash is an isolation key, not encryption.
+Keep the same project path, instance and profile to retain the default state;
+moving the source project changes its identity. Never commit or share this folder.
+
+### Choose a custom location
+
+In VS Code **User Settings**, search `@id:frag.privateStateRoot` and set **FRAG:
+Private State Root** to an absolute private local folder. This machine-scoped
+setting is not a project `.vscode/settings.json` value. FRAG appends
+`projects/<project-hash>/`; do not point it at an individual hash folder.
+Relative paths, UNC network paths, links/junctions and roots overlapping the project
+or Host are rejected. Use a local disk, not a mapped network drive or a shared,
+cloud-synced or Git-tracked folder.
+
+**Stop the backend before changing the setting, then reload the window.** Selecting
+a new root never moves, deletes or merges old state: an empty root starts with
+empty approvals, Runs and Memory. Back up the old state while stopped; preserving
+it at another location requires a separately reviewed offline migration. Clearing
+the setting returns to the original VS Code location. No storage setting changes
+native model credentials or the Finance Core Vault location.
+
+## Update
+
+Keep the **same project, VS Code instance and profile**.
+
+1. Locate private state with **FRAG: Open Private State Folder** and back up outside Git.
+2. Run **FRAG: Stop Evidence Backend**. Install the new matching Host/VSIX in a new versioned directory; keep the old Host for rollback.
+3. Clear or update explicit `frag.hostInstallation`, then reload the same window. Test ordinary chat, then Search/Read.
+4. Refresh changed indexes and reconfirm stale Memory pins only as required. For FC, check or import the connection and save a fresh FRAG subset. Never erase state or recreate working model keys as an upgrade step.
+
+[Legacy migration and troubleshooting](integrations/vscode/README.md).
+
+## Repository structure
+
+```text
+backend/                 Python evidence API, index, Runs and tests
+src/management/          Settings, Runs and Memory Webview
+integrations/vscode/     Extension, Host installer and setup guide
+scripts/                 Build, packaging and safety checks
+packages/v1.15.0/        Matching Host, VSIX and checksum receipt
+docs/                    Evidence contracts and architecture
+```
+
+Local verification notes, credentials, indexes, databases, private sources and test outputs are ignored, not distributable source. Do not add them with `git add -f`.
+
+## Optional Finance Core
+
+Run Finance Core separately. FC owns the Vault database, recorded facts and calculations.
+
+1. FC **Settings → Read-only connections → New connection**: select one Vault and read scope, then **Copy FRAG configuration**.
+2. VS Code **FRAG: Connect Finance Core**: choose **Import copied FC configuration** or **Choose local FC auth file…**. FRAG validates the connection and saves it privately; no manual ID/token entry.
+3. On the Finance Core page, verify the Vault and grant, select the FRAG subset, and **Save authorization**. No index build or separate reader installation.
+
+Enable `frag_fc_read`. Ask for a named account's **recorded** balance as of the
+latest available observation, or for a specific approved investment review.
+The tool finds matches in the approved subset without fetching their details,
+then reads selected records. New items, missing balances and unapproved reports
+stay out. [Connection, scope and first factual Runs](docs/finance-core-plugin-handoff.md).
+
+## Daily use and safety
+
+- Open the same project/profile; the first command/tool starts the backend. Refresh changed sources manually.
+- Inspect **Runs** and manually review/promote/pin **Memory**. Use **FRAG: Stop Evidence Backend** or close its owning window to stop.
+- The authenticated loopback backend is not a public server. Do not expose it through port forwarding, reverse proxies or tunnels.
+- No automatic vault discovery/indexing/approval. Keep private state/backups outside Git and approve only the smallest required source scope.
+- No financial writes, account reconstruction, production action recommendations or native chat capture.
+
+[Setup/troubleshooting](integrations/vscode/README.md) · [Plans as evidence](docs/confirmed-plan-evidence.md) · [Memory](docs/runtime-memory.md) · [Safety](docs/recommendation-safety.md) · [Acceptance](docs/manual-acceptance.md)
+
+## Development
+
+Use Node.js 22, npm and PowerShell 7 for development. Clone with Git (or
+download/extract the source and start from its repository root):
+
+```powershell
+git clone https://github.com/O-u-i/FRAG-harness.git
+Set-Location FRAG-harness
+npm.cmd ci --cache .tmp/npm-cache
+uv sync --frozen --project backend --cache-dir .tmp/uv-cache
+npm.cmd test
+npm.cmd run test:bridge
+npm.cmd run test:security
+npm.cmd run test:python
+npm.cmd run build
+```
+
+To build a matching Host/VSIX pair, obtain the exact official reader archive
+named below; the packager verifies its pinned hash. Run this after the build:
+
+```powershell
+$Reader = Read-Host 'Path to the exact official finance-core-frag-plugin-v1.12.0.zip'
+uv run --offline --no-sync --project backend --cache-dir .tmp/uv-cache python -X utf8 scripts/package-agents.py --fc-archive "$Reader"
+```
+
+The default output is `packages/v1.15.0/`; use `--output-dir .tmp/packages/v1.15.0`
+for ignored staging when you need to preserve an existing pair. Use the ZIP,
+VSIX and receipt from the same output for
+[installation](#first-install). Use synthetic fixtures and follow
+[temporary-workspace rules](docs/tmp-workspace.md). Building does not install,
+publish or establish live acceptance.
+
+## Flow
+
+<details>
+<summary>Architecture diagram</summary>
+
+![Native evidence workflow](docs/architecture/native-tools/workflow.svg)
+
+[Interactive flowchart](docs/architecture/native-tools/workflow.html) · [Editable source](docs/architecture/native-tools/workflow.json)
 
 ```mermaid
 flowchart LR
-    Installer[Pinned archive and SHA-256] --> Manifest[Versioned plugin manifest]
-    Manifest --> Loader[Restart and runtime loader]
-    Loader --> Dashboard[Read-only dashboard UI]
-    Loader --> Adapter[Backend-only FC adapter]
-    Adapter --> FC[Finance Core 3.1.1 read APIs]
-    Dashboard -->|Journal action| FCUI[Finance Core standalone UI]
-    Adapter -->|Selected Workspace and record IDs| Preview[FRAG exact preview]
-    Preview --> Harness[Separate approval for each model stage]
+  chat[Native Chat] --> agent[Local Agent]
+  agent --> permission[VS Code tool policy]
+  permission --> read[Scoped evidence: FTS5 or FC]
+  read --> pack[Deterministic Context pack]
+  pack --> review[Human reviews exact payload]
+  review --> handoff[Revalidate and commit handoff]
+  handoff --> continue[Native Agent researches or answers]
+  continue --> permission
+  handoff --> runs[FRAG tool Runs]
+  settings[Human approval and manual index] --> read
+  memory[Human-reviewed pinned Memory] --> pack
 ```
 
-Plugin adapter contract: `create_router()` returns only `GET` or `HEAD` routes under `/api/plugins/finance-core/`. It should expose `GET /api/plugins/finance-core/scopes` for Workspace and bounded record choices and `GET /api/plugins/finance-core/dashboard` for read-only display. `read_evidence(workspace_id, record_ids)` returns one item per selected ID with `recordId`, `label`, `text`, and `revision`. The host re-reads those records on Run and binds their revisions to approval. The UI bundle exports `mount(element, { apiBase })` and returns an optional cleanup function. The archive must not contain secrets.
+</details>
 
-## Checks and boundaries
+## Contributing
 
-```powershell
-npm test
-npm run typecheck
-npm run build
-$runId = [guid]::NewGuid().ToString('N')
-$env:PYTEST_ADDOPTS="--basetemp=.tmp/pytest-frag-$runId -p no:cacheprovider"
-npm run test:python
-```
+[Issues](https://github.com/O-u-i/FRAG-harness/issues) and focused
+[pull requests](https://github.com/O-u-i/FRAG-harness/pulls) are welcome. For help or a bug report, include
+the version, expected/actual behavior and a minimal synthetic reproduction—never
+credentials, personal sources or native chat logs.
 
-Tests use synthetic sources and temporary indexes. Backend-only keys and optional FC tokens must never enter browser assets, prompts, logs, tracked files, or error responses. Model answers require human review. FRAG does not connect to trading, banking, payment, or live-market APIs. The [plugin handoff](docs/finance-core-plugin-handoff.md) defines the optional FC integration boundary.
+Keep PRs scoped, run the relevant [development checks](#development), and update
+affected usage/compatibility documentation when behavior changes. Original-code
+contributions use MIT unless explicitly agreed otherwise; contribute only
+material you have the right to share and preserve third-party notices.
 
-LangGraph runs embedded in FastAPI for Preview, Context Run, and Inference Run orchestration in Harness and RAG Lab. Host code still owns evidence selection, budgets, approval tokens, provider calls, and validation. The graphs have no checkpointer, external Agent Server, or LangSmith tracing. [Future Agent Server assessment](docs/horizon/horizon-1.md). Archify is an optional project-local Codex skill under the Git-ignored `.agents/skills/archify` directory for development review, not an application dependency.
+## License
 
-Thanks to [Archify](https://github.com/tt-a1i/archify) for the diagram tooling.
+Original code and documentation use the [MIT License](LICENSE), unless a file
+states otherwise. Third-party terms remain separate, including the
+[Archify notice](docs/architecture/ARCHIFY-LICENSE.txt) and packaged dependency
+notices. New Host builds include the [Finance Core MIT notice](integrations/finance-core-LICENSE.txt)
+alongside the unchanged byte-pinned reader. Include the applicable project
+licenses and existing notices when redistributing older packages too.
