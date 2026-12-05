@@ -1,4 +1,5 @@
 """Development cases: synthetic private drafts, never native/provider requests."""
+from conftest import approval
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from uuid import uuid4
@@ -40,7 +41,7 @@ def workflow_fixture(tmp_path):
     tools.repository.save_profile(SourceProfile(id="kb", root=str(root), approved=True))
     tools.index("kb").build()
     pack = tools.search(SearchInput(query="apples"))
-    tools.complete(CompleteInput(runId=pack["runId"]))
+    tools.complete(CompleteInput(**approval(pack)))
     run = tools.repository.get(pack["runId"])
     context = SyntheticContext(evidence=(EvidenceReference(runId=run.id, resultDigest=run.result_digest,
         requiredEvidenceIds=tuple(item["evidenceId"] for item in run.pack["evidence"])),),
@@ -168,7 +169,7 @@ def test_required_items_missing_or_windowed_refuse(workflow_fixture):
     assert result.reason == "REQUIRED_EVIDENCE_INCOMPLETE" and result.checked_bytes is None
     # A completed empty Search is legitimate evidence-tool output, not recommendation support.
     pack = app.state.tools.search(SearchInput(query="nohitunlikely"))
-    app.state.tools.complete(CompleteInput(runId=pack["runId"]))
+    app.state.tools.complete(CompleteInput(**approval(pack)))
     run = app.state.tools.repository.get(pack["runId"])
     ref = ref.model_copy(update={"run_id": run.id, "result_digest": run.result_digest})
     changed = context.model_copy(update={"evidence": (ref,)})
@@ -184,10 +185,10 @@ def test_actual_windowed_search_and_read_cannot_satisfy_required_evidence(workfl
     tools = app.state.tools
     tools.index("kb").build()
     pack = tools.search(SearchInput(query="apples"))
-    tools.complete(CompleteInput(runId=pack["runId"]))
+    tools.complete(CompleteInput(**approval(pack)))
     if expanded:
         pack = tools.read(ReadInput(searchRunId=pack["runId"], evidenceIds=[pack["evidence"][0]["evidenceId"]]))
-        tools.complete(CompleteInput(runId=pack["runId"]))
+        tools.complete(CompleteInput(**approval(pack)))
     assert pack["evidence"][0]["windowed"] is True
     run = tools.repository.get(pack["runId"])
     reference = EvidenceReference(runId=run.id, resultDigest=run.result_digest,
@@ -201,65 +202,26 @@ def test_actual_windowed_search_and_read_cannot_satisfy_required_evidence(workfl
     assert_isolated(workflow_fixture, outcome)
 
 
-@pytest.mark.parametrize("with_monthly_report", [False, True])
-def test_fc_required_workflow_evidence_must_be_whole_reports(tmp_path, fc_archive, monkeypatch, with_monthly_report):
-    state = tmp_path / "state"
-    state.mkdir()
-    install_fc(fc_archive, state)
-    monkeypatch.setenv("FINANCE_CORE_PLUGIN_READ_TOKEN", "synthetic-token")
-    record_ids = ["entry:one", "monthly-review:2025-03"] if with_monthly_report else ["entry:one"]
-    monkeypatch.setenv("FINANCE_CORE_PLUGIN_RECORDS_JSON", canonical_json({"synthetic": record_ids}))
-    app = create_app(state, "x" * 64)
+@pytest.mark.parametrize("locator,reason", [("entry:one", "REQUIRED_EVIDENCE_INCOMPLETE"),
+    ("monthly-review:2025-03", None)])
+def test_fc_required_workflow_evidence_must_be_whole_reports(workflow_fixture, monkeypatch, locator, reason):
+    app, context, candidate, _ = workflow_fixture
     tools = app.state.tools
-    record = {"id": "one", "date": "2025-03-01", "postings": [
-        {"accountId": "a" * 64, "side": "debit" if index % 2 else "credit", "units": "1", "commodityCode": "CNY"}
-        for index in range(120)]}
-    record["postings"][-1]["accountId"] = "synthetic-required-tail"
-
-    def serve(request):
-        assert request.method == "GET"
-        if request.url.path == "/api/v3/health":
-            data = {"status": "ok", "service": "finance-core", "apiVersion": "3.10.0"}
-        elif request.url.path == "/api/v3/workspaces":
-            data = {"data": [{"id": "synthetic", "status": "active"}]}
-        elif request.url.path == "/api/v3/workspaces/synthetic/reports/monthly-review":
-            data = {"workspaceId": "synthetic", "readOnly": True, "data": {
-                "schemaVersion": 1, "calculationVersion": "monthly-review-v1", "month": "2025-03",
-                "windowStart": "2025-01-01", "windowEndExclusive": "2025-04-01", "status": "ready",
-                "revision": fingerprint("synthetic empty completed months"),
-                "months": [{"month": month, "postedEntryCount": 0, "reversalEntryCount": 0,
-                    "otherCategoryPostingCount": 0, "currencies": []} for month in ("2025-01", "2025-02", "2025-03")],
-                "coverage": {"ledgerCalculation": "complete", "externalCompleteness": "unknown",
-                    "accountClassification": "current-account-definitions", "invalidDateEntryCount": 0}}}
-        else:
-            assert request.url.path == "/api/v3/workspaces/synthetic/journal-entries/one"
-            data = {"workspaceId": "synthetic", "data": record}
-        return httpx.Response(200, json=data)
-
-    monkeypatch.setitem(tools.fc.read_evidence.__globals__, "_client", lambda base, token: httpx.Client(
-        base_url=base, headers={"authorization": "Bearer " + token}, transport=httpx.MockTransport(serve)))
-    try:
-        tools.repository.save_profile(SourceProfile(id="finance-core", kind="fc", approved=True))
-        pack = tools.fc_read(FcInput(operation="read", workspaceId="synthetic", recordIds=record_ids))
-        tools.complete(CompleteInput(runId=pack["runId"]))
-        assert "synthetic-required-tail" not in pack["evidence"][0]["text"]
-        run = tools.repository.get(pack["runId"])
-        context = SyntheticContext(evidence=(EvidenceReference(runId=run.id, resultDigest=run.result_digest,
-            requiredEvidenceIds=tuple(pack["requiredEvidenceIds"] if with_monthly_report else
-                [item["evidenceId"] for item in pack["evidence"]])),),
-            planRevision=fingerprint("synthetic plan"), constraintsRevision=fingerprint("synthetic constraints"),
-            financialFoundationComplete=True)
-        gate = SyntheticRecommendationWorkflow(app.state.workflows, tools, enabled=True)
-        candidate = PrivateCandidate(b"synthetic private proposal")
-        result = gate.check_and_release(candidate, context,
-            checker=lambda *_: PASSED, current_context=lambda: context)
-        if with_monthly_report:
-            assert result.reason is None and result.checked_bytes == candidate.body
-        else:
-            assert result.reason == "REQUIRED_EVIDENCE_INCOMPLETE" and result.checked_bytes is None
-        assert tools.repository.get(run.id) == run
-    finally:
-        tools.repository.close()
+    existing = tools.repository.get(context.evidence[0].run_id)
+    item = existing.pack["evidence"][0]
+    key = "e" * 32
+    pack = {**existing.pack, "runId": key, "evidence": [{**item, "locatorId": locator}],
+        "requiredEvidenceIds": [item["evidenceId"]]}
+    report = existing.model_copy(update={"id": key, "tool": "frag_fc_read", "pack": pack, "result_digest": fingerprint(pack)})
+    tools.repository.save(report)
+    # Test the synthetic policy independently from the separately exercised FC connection.
+    monkeypatch.setattr(tools, "validate_current", lambda run: None)
+    context = context.model_copy(update={"evidence": (EvidenceReference(runId=report.id, resultDigest=report.result_digest,
+        requiredEvidenceIds=(item["evidenceId"],)),)})
+    result = controller(workflow_fixture).check_and_release(candidate, context, checker=lambda *_: PASSED, current_context=lambda: context)
+    assert result.reason == reason
+    assert result.checked_bytes == (candidate.body if reason is None else None)
+    assert tools.repository.get(report.id) == report
 
 
 def test_cancel_can_win_over_private_check_return(workflow_fixture):

@@ -1,3 +1,6 @@
 # Legacy local source folder
 
-FRAG 1.14.0 never automatically reads this folder and no longer executes direct file/locator selections. Authorize an intended directory explicitly in **FRAG: Open Settings**, review exclusions, then Build / Refresh. Personal files stay private and outside Git.
+FRAG never reads this folder automatically. In **FRAG: Open Settings**, approve
+an intended folder and optionally a list of exact relative files, then
+explicitly **Build / Refresh index**. Search → Read requires per-call evidence
+review. Keep personal files outside Git.

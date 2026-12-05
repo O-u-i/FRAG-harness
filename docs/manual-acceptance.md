@@ -1,27 +1,40 @@
-# Acceptance boundaries
+# Verify FRAG 1.15.0
 
-## Current GUI · 1.14.0
+Verify the matching Host and VSIX against the checksum receipt first.
+Installation/load, native tool invocation, continuation, and human acceptance
+are separate checks. A passing automated regression suite does not establish
+any of them.
 
-Open **FRAG: Open Acceptance Workspace** for explicit synthetic file preparation,
-exact folder paths and the Slice A/B checklist. Follow the [management guide](management-ui.md).
-This GUI refresh does not inherit historical acceptance: matching 1.14.0 native
-loading, OS folder/editor actions, persistence and human A/B approval must be
-observed separately. No production recommendation workflow or Slice C is enabled.
+## Local files and tool handoff
 
-## Historical native baseline · 1.11.0
+1. Open a trusted local folder in the main VS Code window. Use existing
+   nonsecret files or create a small fixture **outside FRAG**, as in the
+   [README example](../README.md#usage). FRAG does not create the test workspace.
+2. In Settings, approve the folder or choose exact relative files, save and
+   manually build. **Check index** must show ready and the intended count.
+3. Enable `frag_search` and `frag_read` in the Local Agent. Invoke Search,
+   review the exact redacted payload, verify the selected model/provider, and
+   approve. Expand a returned ID with Read and approve that call separately.
+4. Check the completed Runs and compare the native reply with the source.
+   For LaTeX, verify the edition and original line range.
+5. Repeat and cancel the review. The Agent must not receive the evidence;
+   Runs must show only a safe non-delivery record. When a refit changes the
+   payload, cancel the second review and check that the refitted pack is not
+   returned either.
+6. Change a source file after the preview opens, then approve. The stale
+   evidence must be refused. Review the change and refresh deliberately.
+   Reconfirm whole-plan and Memory revisions only if still intended.
 
-Local checks cover synthetic multi-file indexing, stale-source/config rejection, transactional persistence, human Memory review/version/scope enforcement, read-only legacy history and a private authenticated loopback API.
+## Real Vault acceptance
 
-A real isolated VS Code 1.141.0 main-window Local Agent consumed `frag_search`, then `frag_read`, then produced a final answer through an offline provider: three model requests, two finalized tool Runs, no paid model/private source. Optional official FC compatibility uses mocked synthetic HTTP, not live records.
+Use the three [Finance Core checks](finance-core-plugin-handoff.md#first-real-vault-runs):
+a recorded account balance, an approved Portfolio Review, and a missing or
+out-of-scope request. This requires the user's actual Vault selection and
+model/provider approval. Use a nonsecret local export only when testing
+connection mechanics; never put real values, auth files or screenshots in
+regression fixtures or Git.
 
-Scoped live verification also exercised a native Responses-compatible model with explicit source authorization. Ordinary chat and Search → Read → final-response continuation worked in that tested configuration; credentials stayed in native settings, source files were unchanged, and FRAG did not own a model bridge or runtime loop. Private provider/source details and execution receipts stay outside Git. See [native continuation troubleshooting](../integrations/vscode/README.md#responses-endpoints-without-reliable-server-side-continuation).
-
-Human/live acceptance remains separate:
-
-1. Install matching packages in your normal main-window VS Code instance; retain working native models.
-2. Authorize/build a nonsecret test directory, enable tools, and ask the real model to search/read.
-3. Inspect exact packs/source links/omissions in Runs and judge the final answer yourself.
-4. Promote/pin Memory, revise it and confirm stale pins require reconfirmation.
-5. Separately opt into live FC read-only whitelist acceptance if needed.
-
-Offline checks do not prove provider reliability, real KB semantics, final citation support/completeness, native checkpoints or human UX approval. The scoped live result proves the tested continuation path, not long-term provider reliability or human semantic acceptance; live FC and Memory lifecycle acceptance remain separate. Old Plan B phases are not deemed complete. No commit/push/tag/public release/production installation is implied.
+A completed discovery only confirms delivery of metadata. Check the
+completed read against FC, then check the answer against the read. No FRAG
+signal certifies financial accuracy, whole-Vault completeness, provider
+behavior or human approval.

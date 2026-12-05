@@ -1,4 +1,4 @@
-# FRAG-harness 1.14.0
+# FRAG-harness 1.15.0
 
 A **local evidence harness for the native VS Code Agent**: read-only tools for
 authorized sources, bounded evidence packs, tool Runs and human-reviewed Memory.
@@ -9,17 +9,14 @@ VS Code owns chat and models; FRAG is not a separate chat app or agent runtime.
 
 [Issues](https://github.com/O-u-i/FRAG-harness/issues) · [Pull requests](https://github.com/O-u-i/FRAG-harness/pulls)
 
-![FRAG management Webview with synthetic evidence](docs/images/management.png)
-
-*Management Webview preview rendered with a synthetic bridge harness. Production
-management runs inside the VS Code extension; this is not live-source or installed-VSIX acceptance.*
-
 ## Features
 
 - Search and read explicitly authorized local sources with revision-bound evidence.
-- Inspect bounded evidence packs in Runs and manually review/pin Memory.
-- Choose Dracula dark or Living light, compact controls and an explicit synthetic A/B workspace.
-- Optionally read selected Finance Core reports without financial writes or direct database access.
+- Review the exact evidence before handoff, inspect completed Runs and pin human-reviewed Memory.
+- Optionally answer factual questions with approved Finance Core account, report and Portfolio Review evidence.
+
+FRAG reads existing files, whether real or supplied by another application. It
+does not create a synthetic workspace, write to Finance Core or run investment recommendations.
 
 ## Stack
 
@@ -28,66 +25,100 @@ management runs inside the VS Code extension; this is not live-source or install
 | Desktop integration | VS Code Language Model Tools, Node.js extension |
 | Management Webview | React 19, TypeScript, Vite |
 | Local backend | Python 3.12, FastAPI, SQLite FTS5 |
-| Optional finance | Official Finance Core reader 1.10.0 / FC API 3.10.0, read-only |
+| Optional finance | Finance Core 3.13.0, API 3.12.0, exact-pinned official reader 1.12.0 (protocol 2) |
 
 **Requirements:** Windows, VS Code 1.140+, PowerShell 7 (`pwsh`), `uv`, Python 3.12 and a tool-capable native model. Use one trusted local folder in your usual VS Code instance/profile.
 
 ## First install
 
-**Use a matching build:** [build the current source](#development), or use the
-1.14.0 [Host ZIP](packages/v1.14.0/frag-host-1.14.0.zip),
-[VSIX](packages/v1.14.0/frag-bridge-1.14.0.vsix) and
-[checksum receipt](packages/v1.14.0/receipt-1.14.0.json) from this GUI refresh.
-Packages are local deliverables, not proof of installation or human acceptance.
+**Use a matching build:** [build the current source](#development), or use
+`frag-host-1.15.0.zip`, `frag-bridge-1.15.0.vsix` and `receipt-1.15.0.json`
+from the same build's local `packages/v1.15.0/` directory. These files are not
+included in a source checkout. A package is not proof of installation or
+human acceptance.
 
 1. Obtain the Host ZIP, VSIX and receipt from the same build. Compare both files' SHA-256 hashes with that receipt, then put the ZIP and VSIX in Downloads.
 2. In **PowerShell 7**, extract the Host and run its installer:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.14.0.zip'
-$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.14.0'
+$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.15.0.zip'
+$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.15.0'
 Expand-Archive -LiteralPath $Zip -DestinationPath $Bundle
 pwsh -NoProfile -File (Join-Path $Bundle 'install-host.ps1')
 ```
 
-The installer creates `%LOCALAPPDATA%/FRAG/host/1.14.0` and initializes locked Python dependencies. It refuses existing targets: retain failed installations for inspection and choose a new extraction folder if needed. Use the extracted bundle's installer, not the source checkout's copy.
+The installer creates `%LOCALAPPDATA%/FRAG/host/1.15.0` and initializes locked Python dependencies. It refuses existing targets: retain failed installations for inspection and choose a new extraction folder if needed. Use the extracted bundle's installer, not the source checkout's copy.
 
 3. In the **main VS Code window**, open your project. Run **Extensions: Install from VSIX**, select the matching VSIX, then **Developer: Reload Window**. Leave `frag.hostInstallation` empty for the default Host; an explicit old path overrides it.
 4. Select **Local → Agent → your model**. Test ordinary chat with FRAG tools disabled first. Keep credentials in VS Code's native secure settings.
-5. Prepare the synthetic note in [Usage](#usage). Run **FRAG: Open Settings**, approve its nonsecret directory/exclusions, **Save authorization**, then **Build / Refresh index**. No personal vault is preconfigured or automatically indexed.
+5. Create the sample file in [Usage](#usage) outside FRAG, or choose an existing nonsecret file. Run **FRAG: Open Settings**, set its directory and file scope, **Save authorization**, then **Build / Refresh index**. No source is discovered or indexed automatically.
 6. Enable `frag_search` and `frag_read` in Chat's tools picker, then try the example below.
 
-Approval permits selected evidence to reach your native model; it does not sandbox the Agent's other tools. Start with synthetic notes.
+Saving a source permits preparation, not model handoff. Each result has a separate
+review. These controls do not sandbox the Agent's other tools.
 
 ## Usage
 
-Before building the test index, put a `demo.md` in the authorized folder with
+Before building the index, put a `demo.md` in a nonsecret folder with
 the sentence `The demo review happens on Friday.` Use source ID `kb`, then ask:
 
 > Use frag_search to find demo review in source kb. Use frag_read on the returned evidence, then answer: when does the demo review happen? Cite the evidence.
 
-Run **FRAG: Open Runs**: a successful tool check has completed Search and Read
-Runs with that synthetic sentence in the evidence. The native model's answer is
-a separate check; Runs do not certify its correctness.
+Review each exact payload in the **FRAG · Review evidence** tab. Confirm the
+model/provider in native Chat before approving it. If token fitting removes
+evidence, review the resulting payload again. **FRAG: Open Runs** shows
+completed Search and Read results. Check the native answer separately against
+the cited file and section.
 
-## Management and acceptance
+### Use a local portfolio as evidence
+
+Add a source such as `portfolio` with the repository root and **Only exact
+files listed below**. Enter one concrete relative file per line: for example,
+the chosen Article edition's `index.md` or `paper.tex`, Literature note `.md`
+files, or the Architecture source `.md`. Keep private reviews, unpublished
+material you did not choose, financial captures, generated pages and build
+outputs off the list. Save and build the index, then ask the Agent to
+`frag_search` the `portfolio` source and `frag_read` the relevant matches.
+Evidence carries a file path, section or LaTeX line-range locator, and revision.
+FRAG does not compile LaTeX, follow includes or conflate different editions.
+
+Use the same tools with other directories. No Portfolio-specific tool or
+Skill is required. An optional native Skill can guide a repeatable research
+workflow; it does not grant access, alter the index or bypass payload review.
+
+## Management
 
 Open **FRAG: Open Settings** for Sources, **Runs** for evidence and **Memory** for
 reviewed background. The appearance button controls theme, density, motion and
-visible Run count; search expands only when needed. Developer JSON is optional,
-not a prerequisite for index status or Memory history.
+visible Run count. **Check index** shows readiness and document/chunk counts for
+a saved local source. Developer JSON is optional; historical workflow receipts
+are read-only and separate from evidence Runs. See the [management guide](docs/management-ui.md).
 
-Run **FRAG: Open Acceptance Workspace** to prepare a per-project synthetic
-workspace, open its exact folder/file and follow explicit authorization, indexing
-and plan confirmation. Nothing passes automatically; financial completeness and
-Slice A synthetic checks remain separate. See the [management guide](docs/management-ui.md).
+## FRAG runtime settings
+
+| FRAG control | What it does |
+| --- | --- |
+| Search and Read | SQLite FTS5 ranks keyword matches using BM25, keeps distinct parent sections, and returns bounded excerpts. Read expands only IDs from a completed Search. This is not embedding search or model-based compression. |
+| `frag.evidenceMaxTokens` | Machine-scoped User Setting, per tool result. `0` uses the native budget if available; otherwise only the byte limit applies. A positive integer requires the native tokenizer and uses the smaller of the two budgets. |
+| Pack limits and review | Up to 16 KiB of redacted JSON. Optional evidence can be omitted by ID; required evidence and selected applicable Memory stay whole or the call fails. Review before any token counting; changed bytes require a second approval. Closing, cancelling or timing out refuses the pending payload. |
+| Storage and Host | `frag.privateStateRoot` selects the private storage container and `frag.hostInstallation` selects the versioned backend. Use **Folders & storage** to see effective locations before changing them. |
+
+If a call reports `TOOL_TOKEN_BUDGET_REQUIRES_TOKENIZER`, that invocation did
+not provide a native tokenizer. Leave the cap at `0` if the 16 KiB byte limit
+is sufficient for your workflow.
+
+VS Code owns the model, provider, chat, tool policy, model context window,
+reasoning, cost and final output. FRAG cannot verify the current model/provider
+identity, block native Send, control the provider's retention or measure total
+chat usage. A completed Run means FRAG finalized that evidence, not that the
+host consumed it or that the model's answer is correct.
 
 ## Private state and location
 
 FRAG keeps source approvals, indexes, Runs, reviewed Memory, reader files and the
 optional secret `fc.env` **outside the source project and Host installation**.
-By default it uses VS Code's extension [globalStorageUri](https://code.visualstudio.com/api/extension-capabilities/common-capabilities#data-storage), with a separate
+By default it uses VS Code's extension storage, with a separate
 `projects/<project-hash>/` directory for each canonical project path. On standard
 Windows VS Code this is usually:
 
@@ -95,9 +126,10 @@ Windows VS Code this is usually:
 %APPDATA%/Code/User/globalStorage/frag-local.frag-bridge/projects/<project-hash>/
 ```
 
-Portable builds and other VS Code editions/profiles may differ. Use **FRAG: Open
-Private State Folder** to open the actual project's directory in Explorer, not
-just the parent `projects` directory. The hash is an isolation key, not encryption.
+Portable builds and other VS Code editions/profiles may differ. Settings →
+**Folders & storage** shows the actual `runtime.sqlite3` and `rag/native` index
+directory. **FRAG: Open Private State Folder** opens the exact project directory
+in Explorer. The hash is an isolation key, not encryption.
 Keep the same project path, instance and profile to retain the default state;
 moving the source project changes its identity. Never commit or share this folder.
 
@@ -118,17 +150,6 @@ it at another location requires a separately reviewed offline migration. Clearin
 the setting returns to the original VS Code location. No storage setting changes
 native model credentials or the Finance Core Vault location.
 
-### FC connection file errors
-
-`FRAG: Connect Finance Core` creates the private `fc.env` once and opens Notepad.
-Paste the **complete** configuration copied from FC, not just the token. Even an
-empty existing file is checked: inherited/nonprivate permissions, links or an
-invalid file block opening with `FC_ARTIFACT_OR_CONFIG_INVALID`. The command does
-not silently repair permissions, replace saved credentials or relax validation.
-Check only file metadata/ACLs first and arrange an explicit single-file repair;
-do not delete the state folder or grant access to Everyone. Never attach `fc.env`
-or its contents to a chat or bug report. [Connection steps](docs/finance-core-plugin-handoff.md#install-and-connect).
-
 ## Update
 
 Keep the **same project, VS Code instance and profile**.
@@ -136,7 +157,7 @@ Keep the **same project, VS Code instance and profile**.
 1. Locate private state with **FRAG: Open Private State Folder** and back up outside Git.
 2. Run **FRAG: Stop Evidence Backend**. Install the new matching Host/VSIX in a new versioned directory; keep the old Host for rollback.
 3. Clear or update explicit `frag.hostInstallation`, then reload the same window. Test ordinary chat, then Search/Read.
-4. Refresh changed indexes and reconfirm stale Memory pins only as required. Never erase state or recreate working model keys as an upgrade step.
+4. Refresh changed indexes and reconfirm stale Memory pins only as required. For FC, check or import the connection and save a fresh FRAG subset. Never erase state or recreate working model keys as an upgrade step.
 
 [Legacy migration and troubleshooting](integrations/vscode/README.md).
 
@@ -147,21 +168,25 @@ backend/                 Python evidence API, index, Runs and tests
 src/management/          Settings, Runs and Memory Webview
 integrations/vscode/     Extension, Host installer and setup guide
 scripts/                 Build, packaging and safety checks
-packages/v1.14.0/        Matching Host, VSIX and checksum receipt
+packages/v1.15.0/        Matching Host, VSIX and checksum receipt
 docs/                    Evidence contracts and architecture
 ```
 
-Local guidance, credentials, indexes, databases, private sources and test outputs are ignored, not distributable source. Do not add them with `git add -f`.
+Local verification notes, credentials, indexes, databases, private sources and test outputs are ignored, not distributable source. Do not add them with `git add -f`.
 
 ## Optional Finance Core
 
-Run FC API **3.10.0** separately; financial records and calculations remain FC-owned.
+Run Finance Core separately. FC owns the Vault database, recorded facts and calculations.
 
-1. FC **Settings → Connect FRAG**: select one Vault/read ceiling, create the connection, then **Copy FRAG configuration**.
-2. VS Code **FRAG: Connect Finance Core**: paste/save in the private `fc.env` opened by Notepad. Never paste its secret into chat, Git, screenshots or a Webview.
-3. FRAG Settings **Finance Core → Check connection**: verify the Vault/permissions, select the smaller FRAG subset and **Save authorization**. No index build or separate reader installation.
+1. FC **Settings → Read-only connections → New connection**: select one Vault and read scope, then **Copy FRAG configuration**.
+2. VS Code **FRAG: Connect Finance Core**: choose **Import copied FC configuration** or **Choose local FC auth file…**. FRAG validates the connection and saves it privately; no manual ID/token entry.
+3. On the Finance Core page, verify the Vault and grant, select the FRAG subset, and **Save authorization**. No index build or separate reader installation.
 
-Only explicitly selected records are readable; new items do not expand authorization. [Connection and first factual Run](docs/finance-core-plugin-handoff.md).
+Enable `frag_fc_read`. Ask for a named account's **recorded** balance as of the
+latest available observation, or for a specific approved investment review.
+The tool finds matches in the approved subset without fetching their details,
+then reads selected records. New items, missing balances and unapproved reports
+stay out. [Connection, scope and first factual Runs](docs/finance-core-plugin-handoff.md).
 
 ## Daily use and safety
 
@@ -169,7 +194,7 @@ Only explicitly selected records are readable; new items do not expand authoriza
 - Inspect **Runs** and manually review/promote/pin **Memory**. Use **FRAG: Stop Evidence Backend** or close its owning window to stop.
 - The authenticated loopback backend is not a public server. Do not expose it through port forwarding, reverse proxies or tunnels.
 - No automatic vault discovery/indexing/approval. Keep private state/backups outside Git and approve only the smallest required source scope.
-- Completed Runs prove finalized tool delivery, not answer correctness. Required evidence/Memory stays whole or delivery fails. Production financial/life recommendations remain unavailable; the synthetic gate does not filter ordinary native chat.
+- No financial writes, account reconstruction, production action recommendations or native chat capture.
 
 [Setup/troubleshooting](integrations/vscode/README.md) · [Plans as evidence](docs/confirmed-plan-evidence.md) · [Memory](docs/runtime-memory.md) · [Safety](docs/recommendation-safety.md) · [Acceptance](docs/manual-acceptance.md)
 
@@ -191,15 +216,16 @@ npm.cmd run build
 ```
 
 To build a matching Host/VSIX pair, obtain the exact official reader archive
-named below; the packager verifies its pinned hash. Keep new packages in ignored
-staging rather than overwriting the checked-in snapshot:
+named below; the packager verifies its pinned hash. Run this after the build:
 
 ```powershell
-$Reader = Read-Host 'Path to the exact official finance-core-frag-plugin-v1.10.0.zip'
-uv run --offline --no-sync --project backend --cache-dir .tmp/uv-cache python -X utf8 scripts/package-agents.py --fc-archive "$Reader" --output-dir .tmp/packages/v1.14.0
+$Reader = Read-Host 'Path to the exact official finance-core-frag-plugin-v1.12.0.zip'
+uv run --offline --no-sync --project backend --cache-dir .tmp/uv-cache python -X utf8 scripts/package-agents.py --fc-archive "$Reader"
 ```
 
-Copy the new ZIP, VSIX and receipt from `.tmp/packages/v1.14.0/` for
+The default output is `packages/v1.15.0/`; use `--output-dir .tmp/packages/v1.15.0`
+for ignored staging when you need to preserve an existing pair. Use the ZIP,
+VSIX and receipt from the same output for
 [installation](#first-install). Use synthetic fixtures and follow
 [temporary-workspace rules](docs/tmp-workspace.md). Building does not install,
 publish or establish live acceptance.
@@ -219,10 +245,11 @@ flowchart LR
   agent --> permission[VS Code tool policy]
   permission --> read[Scoped evidence: FTS5 or FC]
   read --> pack[Deterministic Context pack]
-  pack --> continue[Native research continues]
-  continue --> answer[Native final inference]
+  pack --> review[Human reviews exact payload]
+  review --> handoff[Revalidate and commit handoff]
+  handoff --> continue[Native Agent researches or answers]
   continue --> permission
-  pack --> runs[FRAG tool Runs]
+  handoff --> runs[FRAG tool Runs]
   settings[Human approval and manual index] --> read
   memory[Human-reviewed pinned Memory] --> pack
 ```

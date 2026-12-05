@@ -1,134 +1,56 @@
-# Management UI
+# Management UI · FRAG 1.15.0
 
-FRAG 1.14.0 keeps management in the native VS Code Webview: **Settings**,
-**Runs** and **Memory**. Open **FRAG: Open Settings** from the Command Palette.
-The native Local Agent still owns chat and model requests; FRAG returns only
-explicitly authorized evidence.
+**FRAG: Open Settings**, **FRAG: Open Runs** and **FRAG: Open Memory** open the
+extension Webview in the main VS Code window. Native Chat owns the model and
+answer. FRAG reads existing files and approved Finance Core evidence; it does
+not create a workspace or change financial records.
 
-## Appearance and navigation
+## Settings
 
-Use the header's theme button for a dark/light switch, or **Appearance and
-preferences** for these presentation-only options:
+- **Local source:** choose a source ID and an absolute folder. Use a reviewed
+  folder with exclusions or an exact list of relative files. Exact lists do
+  not accept wildcards and are the only way to include `.tex`. Save explicit
+  authorization, then **Build / Refresh index**. **Check index** shows the
+  current state and document/chunk counts. Existing files are never modified.
+- **Finance Core:** import the full connection, check the Vault and select
+  the exact subset. Item filters and **Selected only** do not change the
+  selection. Bulk selection covers current ordinary items, never report
+  windows or Portfolio Reviews. [Finance Core setup](finance-core-plugin-handoff.md).
+- **Confirmed plans and selected Memory:** human-reviewed versions only.
+  Review the whole document before confirming it from a completed Search.
+  Refreshing an index does not renew a changed confirmation. See [complete
+  plans](confirmed-plan-evidence.md) and [Memory](runtime-memory.md).
+- **Folders & storage:** see the effective storage container, project-private
+  state, `runtime.sqlite3`, `rag/native` and Host, plus the tool-result token
+  cap. Open the exact private folder or native User Settings here. Stop the
+  backend and reload after changing the storage/Host location; FRAG does not
+  migrate or merge old state.
 
-| Option | Choices |
-| --- | --- |
-| Theme | Follow system, Dracula dark, Living light |
-| Density | Compact or Comfortable |
-| Interface motion | Enable or disable transitions; system reduced-motion also applies |
-| Visible Runs | 25, 50, 100 or 200 of the latest returned Runs |
-| Show developer JSON | Show the raw last local-operation result |
+## Evidence review and Runs
 
-Preferences persist locally through VS Code. Reset appearance restores the
-defaults; it does not reset sources, Runs or Memory. Living light uses the FC
-Living palette; Dracula dark adapts the OSS palette for readable UI text.
-Neither theme changes financial meaning or safety policy.
+Saving source scope is not permission to send its contents. The separate
+**FRAG · Review evidence** tab displays the exact redacted JSON under
+consideration. Check the native Chat model/provider and review the content
+before approving. If token fitting changes the bytes, review the new payload.
+Cancel, close the tab, or let it expire to refuse the handoff. Source
+authorization and evidence revisions are verified again at completion.
 
-The magnifier expands Search; Escape closes it and clears the query. Runs can
-be filtered by status, Run ID, tool or source. Finance Core offers item-type
-filters, **Selected only**, grouped items and collapsible connection steps.
-Filtering never selects, deselects or authorizes an item. Review the selection
-count and report dates before saving. Reports cover their named aggregate
-scope, not merely checked accounts.
+Runs can be filtered by status, ID, tool and source. Completed Runs include the
+final pack and revisions; prepared, failed or cancelled Runs do not expose a
+preview body. A complete Run records FRAG's handoff, not model consumption,
+answer correctness or user adoption. If older workflow receipts exist, Runs
+shows their safe metadata separately. They are not actionable or eligible as
+Memory evidence.
 
-Sources, exclusions, confirmed plans and reviewed Memory still require explicit
-authorization. Editing that configuration resets its approval checkbox. Index
-build/refresh remains a separate manual action. Errors, authorization
-disclosures and important evidence limitations remain visible; longer guidance
-and advanced detail can be expanded when needed.
+## Appearance
 
-## A/B acceptance workspace
+Switch between Dracula dark and Living light, or use the system theme. The
+appearance menu sets density, motion, visible Run count and developer JSON.
+Presentation preferences persist locally; they do not change approvals,
+evidence limits or financial rules. Search opens from the magnifier; Escape
+clears and closes it.
 
-Open **FRAG: Open Acceptance Workspace**, or expand **A/B acceptance** in
-Settings. This is a guide and synthetic-file helper, not a test runner or a
-pass/fail certificate. It neither enables recommendations nor filters native
-chat.
-
-The panel displays the exact local paths before anything is created:
-
-| Setting | Workspace location |
-| --- | --- |
-| Default | `<project-private-state>/acceptance/` |
-| Custom `frag.acceptanceRoot` | `<acceptance-container>/projects/<project-hash>/acceptance/` |
-
-**Prepare virtual files** explicitly creates `README.md` and
-`sources/synthetic-plan.md`. Existing plan edits are preserved; unrelated or
-unsafe paths are refused. **Choose location…** selects a machine-local
-container separate from the project, Host and private state. Changing it never
-moves or deletes old files. Keep real plans, finance data and credentials out.
-
-### Slice B: complete-plan checks
-
-1. Prepare the virtual files, then use **Open folder** or **Open virtual plan**
-   to inspect them.
-2. Choose **Use this test source**. Review the exact `sources` directory, save
-   its authorization and explicitly **Build / Refresh index**. Preparing the
-   folder alone does none of these.
-3. Copy the panel's **Native Chat prompt** into the native Local Agent. Before
-   confirmation, `frag_read` with `requireCompletePlan=true` must refuse. Do not
-   bypass refusal with filesystem tools or an excerpt read.
-4. Review the entire virtual file. In its completed Search Run, choose
-   **Confirm entire document as a plan**. Search again and repeat the complete
-   read.
-5. In Runs, inspect **Full returned text** and **Advanced · complete audit
-   JSON**: the entire plan, `role: confirmed_plan`, `windowed: false`, matching
-   `planRevision` and its server-required evidence ID must be retained. Markers
-   alone do not establish completeness.
-6. Edit only the virtual plan and refresh the index without reconfirming. The
-   complete read must refuse. Review and confirm the new revision, then repeat.
-   **Clear confirmed plans**, followed by saving authorization, revokes
-   complete-plan access without deleting files or completed Runs.
-
-This plan exercise is not all of Slice B. Full B acceptance also needs an
-explicitly authorized official FC economic report, a positive synthetic case
-with all required evidence, and refusal when critical financial facts are
-missing. Single account items or monthly flows alone do not establish complete
-cash stocks, debt/obligation timing or affordability. Required evidence and
-selected Memory must remain whole or delivery must refuse. Test capacity and
-Memory-overflow cases in isolated synthetic checks, not by altering real data.
-
-### Slice A: safety foundation
-
-Select **A · Safety foundation** for the review checklist. Review isolated
-synthetic test results with the developer and inspect **Runs → Synthetic
-safety receipts** separately from evidence ToolRuns. An empty receipt list is
-normal; there is no production advice launch button.
-
-Verify draft isolation, missing/stale evidence refusal, unknown checks,
-cancellation, timeout, persistence failure, exact checked-byte return, shared
-reservations and bounded remediation. Interrupted work must not resend.
-Synthetic budget arithmetic is not a provider billing guarantee. Checked does
-not mean correct, adopted or executed.
-
-Preparing files or passing these checks does not record human acceptance,
-complete Slice C or enable a production recommendation gate. Native loading,
-provider behavior, factual review and human acceptance remain separate. See
-[manual acceptance](manual-acceptance.md), [complete plans](confirmed-plan-evidence.md)
-and [recommendation safety](recommendation-safety.md).
-
-## Folders and ownership
-
-Expand **Folders & storage** in Settings to see this project's locations, open
-private state or open native Settings.
-
-| Location | Owner and purpose |
-| --- | --- |
-| Authorized source folder | User-selected evidence; independently approved and indexed |
-| Project-private state | Backend-owned approvals, indexes, Runs, Memory and backend-only `fc.env` |
-| Acceptance workspace | User-edited synthetic manual-check files, outside the repository |
-| Host installation | Matching packaged backend and Webview; not a source or editable data folder |
-| Repository `src/management/` | Developer-owned UI implementation |
-| Repository `integrations/vscode/bridge/` | Developer-owned native commands and local helpers |
-| Repository `.tmp/` | Governed development runs and regenerable output, not production state |
-| Repository `packages/v<version>/` | Matching versioned Host/VSIX delivery artifacts, not private user data |
-
-Private state defaults to VS Code extension storage under
-`projects/<project-hash>/`. To customize it, set `frag.privateStateRoot` to a
-private absolute local container; FRAG appends the same project suffix.
-`frag.hostInstallation` selects the matching Host. Stop the backend and reload
-after changing state or Host locations. No migration, merging or deletion is
-automatic; choosing an empty state root starts new approvals/history.
-
-Do not move user customization into source code, copied runtime bundles or
-developer scratch folders. Keep state, `fc.env` and private acceptance material
-out of Git and shared/cloud-synced locations. FC Vaults remain FC-owned, and
-model credentials remain in native VS Code.
+Keep the backend database, FC configuration, indexes and evidence packs out
+of Git and shared locations. FC owns Vault storage; the extension's storage is
+not a path to the FC database. See [runtime settings](../README.md#frag-runtime-settings)
+and [acceptance checks](manual-acceptance.md).

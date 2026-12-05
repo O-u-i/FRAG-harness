@@ -9,7 +9,7 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
-SourceFormat = Literal["md", "txt", "pdf", "docx", "csv", "xlsx", "html"]
+SourceFormat = Literal["md", "txt", "tex", "pdf", "docx", "csv", "xlsx", "html"]
 LocatorKind = Literal["document", "section", "page", "rows", "sheet"]
 ParseStatus = Literal["ready", "unsupported", "too_large", "error"]
 

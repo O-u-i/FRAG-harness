@@ -1,78 +1,89 @@
-# Optional official Finance Core reader
+# Finance Core reader · FRAG 1.15.0
 
-```text
-Cross-repo impact: BOTH_REQUIRED
-Contract change: ADDITIVE
-Other repo status: UPDATED
-Required compatible version: FC product/API 3.10.0; official reader 1.10.0 / protocol 2; FRAG 1.13.4
-```
-
-FRAG 1.14.0 adds management presentation and a synthetic acceptance workspace only. It retains this released reader/API contract and exact pins; the GUI refresh does not modify FC.
-
-FC owns financial rules, calculations, persistence, authentication and its official reader source. FRAG owns explicit source/record authorization, complete bounded evidence, Runs and reviewed Memory. No financial writes, SQLite access, second chat or production recommendation runtime are added to FRAG. Core FRAG works without FC.
+FRAG 1.15.0 consumes the existing Finance Core **3.13.0 / API 3.12.0**
+read contract through the official **reader 1.12.0 / protocol 2**. Finance
+Core was not changed by this integration. The Host bundles the exact reader
+and prepares it without granting access. FRAG also works without Finance Core.
 
 ## Install and connect
 
-1. Install the [matching FRAG Host and VSIX](../README.md#first-install). The Host bundles and prepares the exact reader at first project start. No separate reader command is needed; earlier installed versions remain for rollback. An explicit reader disable is preserved.
-2. In **FC Settings → Connect FRAG**, choose one Vault, a name and a maximum readable range; create the connection and click **Copy FRAG configuration**.
-3. In VS Code: `Ctrl+Shift+P` → `FRAG: Connect Finance Core`. It creates the private template once and opens **Notepad** on the exact project-state `fc.env`. Paste with `Ctrl+A`, `Ctrl+V`, `Ctrl+S`. Existing files are never overwritten by the command.
-4. In **FRAG Settings → Finance Core**, click **Check connection**. Confirm Vault name/kind and permission ceiling, check at most ten accounts/items or exact dated reports, then explicitly approve and **Save authorization**. No financial index is built.
+1. Use the [matching FRAG Host and VSIX](../README.md#first-install). Start the standalone Finance Core app.
+2. In FC **Settings → Read-only connections → New connection**, choose one Vault and a read ceiling, then create the connection. Open **FRAG configuration** and **Copy FRAG configuration**. Reopen a reveal-enabled connection under **Issued access** if necessary.
+3. In VS Code run **FRAG: Connect Finance Core**, then **Import copied FC configuration**. Alternatively, choose **Choose local FC auth file…** for a local UTF-8 file containing the complete FC export. The export already includes the Workspace ID, token and loopback endpoints. Do not paste it in Chat or type individual variables into FRAG.
+4. Review the Vault and FC grant in FRAG Settings. Select the smaller subset, check the approval box, then **Save authorization**. Use **Select current ordinary items** only if that whole set is intended. Reports need exact dates, and each Portfolio Review needs explicit selection on both sides. No FC index build is needed.
 
-The target file is `<this extension's private project state>/fc.env`, found/opened by the command rather than by typing a machine-specific hash. **FRAG: Open Private State Folder** remains an optional inspection route. The backend validates a regular unlinked, single-link, bounded file with a private owner/ACL before reading it. It never repairs or overwrites an existing nonprivate file. No model/environment variables are loaded from it.
+Import checks FC health, token scope, the one active Vault and catalog
+metadata before replacing the project-private `fc.env`. It does not prefetch
+amounts, holdings or reports. A failed import does not overwrite a valid
+previous connection. A different connection or externally edited `fc.env`
+requires fresh review and FRAG approval. **Check saved connection** refreshes
+metadata; it does not expand approval or read details. If it cannot validate
+the live grant, a new read or pending handoff cannot proceed.
 
-The state root defaults to VS Code extension global storage, not the source
-checkout or FC Vault. A machine-local User Setting, `frag.privateStateRoot`, can
-select another private absolute local root; FRAG still appends
-`projects/<project-hash>/`. Stop/reload when changing it. Old state is not migrated
-automatically. See [private-state location and safeguards](../README.md#private-state-and-location).
-An existing empty `fc.env` with inherited/nonprivate permissions can fail before
-Notepad opens. Inspect metadata only and obtain explicit single-file repair; do
-not weaken the check, delete state or share credentials to diagnose this error.
+The secret stays in extension/backend memory or the protected private file,
+not the management Webview, evidence packs or Git. Keep the source export and
+clipboard private. Do not attach credentials to bug reports or grant broader
+ACLs to repair a failed import. `FC_ARTIFACT_OR_CONFIG_INVALID` can also mean a
+reader mismatch, invalid private file, revoked grant or unreachable FC.
 
-The FC-generated four lines contain API/UI loopback addresses, the dedicated read token and a single Workspace mapping with **no selected records**. Workspace ID is included automatically. FRAG saves its narrower human selection separately; no JSON editing is needed. The file is backend-only, never a Webview input, tool result, chat attachment, log or Git file. The private editor uses Notepad rather than a native chat-context editor. User-prepared acceptance files using `FC_API_URL`, `FC_WORKSPACE_ID`, `FC_ACCESS_TOKEN` are separate inputs, not this configuration, and are not copied automatically.
+## What the tool can read
 
-## Permission ceiling and compatibility
+| Operation | Contract |
+| --- | --- |
+| `list` | At most 10 metadata matches per page from the **saved FRAG subset ∩ live FC grant**. Filter by `query` (label, kind, segment or exact record ID), `kind` or `page`. This does not read balances or other financial details. |
+| `read` | One exact `workspaceId` and 1–10 selected `recordIds`. Each returned FC record is whole required evidence. If the result is too large, try fewer IDs; if a single item still does not fit, inspect it directly in FC. |
 
-FC's `readGrant` supports **all**, **living**, **investment** or **selected** accounts/data items inside exactly one Vault. Dynamic ranges include later supported financial items in that Vault; selected items stay exact. This is financial read authorization, never other Vaults, owner/management data, raw backups or writes. Report items name their whole-Journal/whole-Vault aggregate scope explicitly. A custom account scope is not a date restriction.
+FRAG stores up to 500 explicitly approved records. New items do not become
+approved just because the FC token covers future items. A change in connection,
+grant, source revision or record content can invalidate a pending handoff.
+The confirmed payload and live authorization are checked again before delivery.
+FC's `all`, `living`, `investment` and `selected` grants are ceilings for one
+Vault. Report permissions apply to the named aggregate, not just checked accounts.
 
-FRAG's checked subset must fit the live FC catalog. A broader token does not authorize FRAG to automatically deliver every item. Connection checking fetches health, token-self claims, Workspace metadata and catalog names only; no financial item/report is prefetched. Rechecking, even when it fails, pauses the previous FC source and invalidates pending deliveries before looking at new credentials. Save fresh human authorization to resume. Editing `fc.env` also invalidates the loaded reader until rechecked/restarted. Changing a credential is not a financial-evidence identity.
+| Record | Evidence and limits |
+| --- | --- |
+| `finance-item:account:<id>` | FC account metadata, recorded balance observations with amount, currency, date and confirmation, plus the selected account's scoped posting lines/repayment facts where available. Posting lines do not establish a current balance, and are not whole Journal entries. |
+| `finance-item:portfolio-review:<receipt-id>` | Individually approved review receipt, review/checkpoint context, and FC-computed holdings and P&L for its dated scope. A missing quote or result stays unknown; review checkpoint counts are not an investment goal completion percentage. |
+| `monthly-review:YYYY-MM` | Whole Journal summary for a completed anchor month and its two predecessors. Recorded cash movement and recognized income/expense are distinct. |
+| `month-to-date:YYYY-MM-DD` | Whole Journal summary for that month's first day through the exact approved cutoff. Partial month, posted activity only; unrecorded days are unknown. |
+| `economic-evidence:YYYY-MM-DD:YYYY-MM-DD` | Gross recorded stock, debts and dated obligations, separate by segment and currency, with observation dates and coverage. Horizon 1–366 days. Not free cash, a forecast, or a complete balance sheet. |
+| Other selected `finance-item:` IDs | Safe FC projections such as assets, cash-flow plans, arrangements and transfer observations. No arbitrary SQL, owner routes, raw backups or writes. |
 
-Only official **reader 1.10.0 / API 3.10.0 / protocol 2**, minimum Host **1.13.4**, is accepted. Archive SHA-256: `99379f5e7cb384eae4d767d861df1a807b8fe83c14a77f9762a58ffebe6caa1c`. Installed three-file digest: `31233f7e5cdfabd9644a93f5562916bb4adf12ef7d289512e76490841939665c`. Exact archive/file bytes are checked before execution and reads; no floating latest. Official `ui.js` is inert integrity-checked compatibility content, not a mounted FRAG page.
+FC owns the Vault database, decimal amounts, calculations and the standalone
+UI. FRAG does not convert or merge currencies, reconstruct financial facts from
+raw postings, fill missing balances with zero or offer financial actions.
 
-Legacy tokens keep their prior capabilities and do not gain the new personal reader routes. New scoped tokens have a distinct prefix rejected by older FC versions, so a downgrade cannot silently ignore their restriction. The new connection check requires a dedicated single-Vault `ledger:read` grant, not a write-capable sandbox token or an owner session. Old env-based selected-report integration remains compatible at its existing explicit boundary, not a new permission grant.
+## First real Vault Runs
 
-## Read contract and approval scope
+These are **user-operated** checks. Verify the actual Vault and native
+model/provider before using private evidence. Approve the exact local preview
+before token counting/handoff, and approve again if fitting changes the payload.
+If a disclosure is not intended, cancel rather than switch to a different tool
+to bypass approval.
 
-`operation: list` discovers human-selected IDs only. Item names come from the FC-authorized catalog, not detail reads. Report labels are derived from the whitelist without fetching every report. `operation: read` accepts one listed Workspace and selected listed IDs. Package, supplier configuration and record revisions are revalidated before finalized delivery; a changed report or whitelist rejects an outstanding pack.
+1. **Account:** “Use `frag_fc_read` to find and read this approved account. What is its latest recorded balance? Include amount, currency, observation date, confirmation status and evidence ID. If there is no balance observation, say so.”
+2. **Investment:** “Use my approved Portfolio Review for this period. Summarize the recorded holdings and realized/unrealized P&L by currency, with dates and missing values. Distinguish review progress from progress toward a financial goal.”
+3. **Outside scope:** Ask for an unapproved account or a review date with no evidence. The answer should state what could not be read, without broadening the grant, guessing or using zero.
 
-- `monthly-review:YYYY-MM` reads `/api/v3/workspaces/{workspaceId}/reports/monthly-review?month=YYYY-MM`. The concrete anchor must be completed in the Asia/Shanghai calendar; the report includes the anchor and prior two months.
-- `month-to-date:YYYY-MM-DD` reads only `/api/v3/workspaces/{workspaceId}/reports/month-to-date?asOf=YYYY-MM-DD`. It covers that month's first day through the exact nonfuture date, inclusive. Its single-period summary is explicitly partial and posted-Journal-only; unrecorded days and external completeness remain unknown. No invented preceding months, whole-month comparisons or balance-derived spending. Posted opening equity entries can move cash without creating income. Living observations, valuations and forecasts are not Journal activity. The full report is required evidence and never replaces economic-stock/obligation prerequisites.
-- `economic-evidence:YYYY-MM-DD:YYYY-MM-DD` reads only `/api/v3/workspaces/{workspaceId}/reports/economic-evidence?asOf=...&through=...`. Dates and the 1–366 day horizon are checked before HTTP. A new window requires explicit whitelist authorization. Discovery derives labels without fetching every report.
-- Economic summaries preserve gross per-segment/currency cash and debt stocks, actual observation dates, planned outflows, confirmed current-balance repayment dates, out-of-horizon debt amounts/counts and explicit coverage/missing facts. Forecasts are not debt maturities; historical missing dates remain unknown. Future charges, external completeness and personal disposable availability are not assessed. No account IDs/names, agreement text, sources or notes enter the summary. FC alone calculates these values and owns recording/confirmation/storage.
-- Only posted ledger entries contribute. Cash is netted per entry/currency to exclude internal cash transfers. Recognized income/expenses use valuation amounts in the entry's balancing currency. Currencies are never implicitly converted or merged.
-- Reversals affect their own month and expose signed adjustments already included in totals. Account roles use current Master data, not historical role snapshots. Unassignable posted dates block all totals. Real-world completeness stays unknown, even after reconciliation passes.
-- The summary omits account names/IDs, Journal descriptions, references and posting memos. The adapter validates its strict summary shape and does not truncate it. `requiredEvidenceIds` protects the report in backend byte fitting, extension token fitting and completion; insufficient capacity rejects delivery.
-- `entry:<approved-id>` and `draft:<approved-id>` remain optional explicit detail selections. Their whitelist is separate authorization to disclose those records; a monthly report does not authorize expansion to them. Legacy bounded record formatting is unchanged.
+Open **FRAG: Open Runs** and compare the completed **read**, not just the
+discovery Run, with the standalone FC UI. Inspect the exact evidence text,
+source/revision and `requiredEvidenceIds`. FRAG does not grade the native
+answer. A completed Run is not evidence of model receipt or actual financial
+completeness.
 
-There is no FC SQLite access, financial recalculation in FRAG, mutation, imported Dashboard, provider credential access, automatic retry, wildcard month, scheduler or autonomous Memory update. FC's own UI authenticates and owns all writes.
+## Integrity and rollback
 
-- `finance-item:<kind>:<opaque-id>` reads exactly `/reader/items/{itemId}` for a checked account, asset, cash-flow plan, agreement or transfer-observation item. FC authorizes membership inside the read transaction. The safe projection excludes notes, source text and other-side postings; account posting lines are not balanced whole Journal entries. It remains whole required evidence. Selection-only coverage is not complete economic evidence or recommendation permission.
+Reader 1.12.0 requires minimum Host 1.13.4; use the matching 1.15.0 pair for
+this workflow. The archive SHA-256 is
+`44beb0b0de95cc5fad3d5598bde29c3434295c8b95912116ca1b8671712c3886`.
+The installed three-file digest is
+`92e81f817052c773fcfa18dab9d56872cbf73044500862376cf6f7efd62da627`.
+FRAG checks the exact package before execution and reads; `ui.js` is verified
+but not mounted. No floating version or unrestricted legacy-token fallback.
 
-## First real Vault Run
-
-This is a **user-operated factual check**, not authorization for a developer to read real reports or start Slice C. First complete the new connection steps above in the same VS Code project/instance/profile. Confirm the real Vault, exact period and intended native provider before financial data leaves the local evidence boundary.
-
-1. In FRAG's subset, select **Month to date · Journal** and enter the explicitly approved cutoff date, then approve and save. Do not choose a completed-month report for a partial month.
-2. In native Chat, enable `frag_fc_read`. Ask: **Use #frag_fc_read with operation "list" only. Do not read financial records.** Verify the intended Workspace and exact report ID.
-3. Explicitly ask to read **that one listed report**, with factual cash movement versus income/expense interpretation, separate currencies and coverage limits only. No financial/life action advice or additional reads.
-4. `Ctrl+Shift+P` → `FRAG: Open Runs`. Expand the **read** Run → **Full returned text**. Check `completed`, exact cutoff, all currencies and coverage. **Advanced · complete audit JSON** retains `requiredEvidenceIds`. A completed discovery alone is not a successful financial read. Judge the native answer separately.
-
-Stop on a wrong Vault/range, version mismatch, denied permission, stale revision or capacity failure. Do not widen permissions, call owner routes, invent dates/zero values or bypass the official reader. Disable the source and save to stop reads; completed Runs remain immutable. Successful factual review is not automatic Slice C or recommendation approval.
-
-## Verification boundary and rollback
-
-Default development is synthetic, through the public FC HTTP contract, official reader and private FRAG management/tool APIs. Test tokens with write scope belong only to explicitly isolated FC HTTP acceptance, never the reader. Real-token identity/permission checks do not authorize a financial report or Run. Automatic regression, isolated loopback integration, native-window checks, provider behavior and human financial-semantic acceptance remain distinct.
-
-Missing-data refusal alone is not full Slice B acceptance. Whole confirmed-plan plus FC recorded-scope economic evidence still has to pass positively; selection-only item facts cannot replace it. The dedicated production recommendation carrier remains unavailable.
-
-To disable FC, uncheck **Enable this source** and save. For a reviewed downgrade, also clear the FC subset while the current backend owns the state, stop it and use the retained matching Host/VSIX. Do not delete databases, rebind provenance, replay Runs or let an older reader ignore new grant restrictions. No commit, push, release, production install or real-data migration is implied by the build.
+To stop FC evidence, uncheck **Enable this source** and save, or revoke the
+grant in FC **Issued access**. Completed history is retained. Before a
+reviewed downgrade, disable the source, stop the backend and keep the old
+matching Host/VSIX and a private state backup. A previous reader pin is not
+compatible merely because its Host starts. Do not delete state, rewrite
+history, or substitute broader credentials for a failed compatibility check.

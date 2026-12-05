@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 PLUGIN_ID_PATTERN = r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+FC_ITEM_PATTERN = r"(?:(?:account|asset|plan|arrangement|transfer):[a-f0-9]{32}|portfolio-review:[a-f0-9]{64})"
+FC_REPORT_PATTERN = r"(?:monthly-review|month-to-date|economic-evidence)"
 
 
 def integer_protocol(value):
@@ -93,9 +95,9 @@ class FcGrant(PluginModel):
 
 
 class FcCatalogItem(PluginModel):
-    id: str = Field(pattern=r'^(?:(?:account|asset|plan|arrangement|transfer):[a-f0-9]{32}|report:(?:monthly-review|month-to-date|economic-evidence))$')
+    id: str = Field(pattern=rf"^(?:{FC_ITEM_PATTERN}|report:{FC_REPORT_PATTERN})$")
     label: str = Field(min_length=1, max_length=500)
-    kind: Literal['account', 'asset', 'plan', 'arrangement', 'transfer', 'report']
+    kind: Literal['account', 'asset', 'plan', 'arrangement', 'transfer', 'report', 'portfolio-review']
     segment: Literal['living', 'investment'] | None
 
 

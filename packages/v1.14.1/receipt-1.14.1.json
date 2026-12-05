@@ -1,0 +1,14 @@
+[
+  {
+    "file": "frag-host-1.14.1.zip",
+    "bytes": 169505,
+    "sha256": "e7ecf961411c95e6975e3be99385a7a0723d665e128f78ecc3705defd6ae2d2c",
+    "artifactWrittenAt": "2026-10-19T16:58:21.001573+00:00"
+  },
+  {
+    "file": "frag-bridge-1.14.1.vsix",
+    "bytes": 15939,
+    "sha256": "06b3014243aac1b19630775189c57702a5f54da1ce5626a6de7a269d8eac2850",
+    "artifactWrittenAt": "2026-10-19T16:58:21.004827+00:00"
+  }
+]

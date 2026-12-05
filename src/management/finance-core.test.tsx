@@ -1,22 +1,22 @@
 import { expect, test } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { FinanceCoreFields, validateFcSelection, type FcCatalog } from './finance-core';
+import { FinanceCoreFields, draftFcSelection, validateFcSelection, type FcCatalog } from './finance-core';
 
 const catalog:FcCatalog = {schemaVersion:1,workspace:{id:'synthetic',label:'Synthetic sandbox',kind:'sandbox'},
   readGrant:{mode:'all',itemIds:[]},selectedRecordIds:[],items:[
     {id:'account:'+'a'.repeat(32),label:'Living cash',kind:'account',segment:'living'},
     {id:'report:month-to-date',label:'Month to date · Journal',kind:'report',segment:'investment'}]};
 
-test('connection UI offers the private editor and scoped friendly choices, never raw credential fields or JSON editing',()=>{
+test('connection UI offers native import and scoped friendly choices, never raw credential fields or JSON editing',()=>{
  const html=renderToStaticMarkup(<FinanceCoreFields catalog={catalog} busy={false} perform={async()=>{}} onChange={()=>{}}/ >);
- for(const label of ['Open connection file','Check connection','Synthetic sandbox','sandbox','Living cash','Month to date','0 / 10 selected','No financial records are read']) expect(html).toContain(label);
+ for(const label of ['Import connection','Check saved connection','Synthetic sandbox','sandbox','Living cash','Month to date','0 selected','catalog metadata only']) expect(html).toContain(label);
  for(const forbidden of ['type="password"','<textarea','RECORDS_JSON','Copy token']) expect(html).not.toContain(forbidden);
 });
 
 test('an explicitly selected report exposes a required native cutoff date, not an inferred full-month range',()=>{
  const html=renderToStaticMarkup(<FinanceCoreFields catalog={catalog} selection={{workspaceId:'synthetic',recordIds:['month-to-date:2026-08-18']}} busy={false} perform={async()=>{}} onChange={()=>{}}/ >);
  expect(html).toContain('type="date"');expect(html).toContain('required=""');expect(html).toContain('value="2026-08-18"');
- expect(html).toContain('1 / 10 selected');expect(html).toContain('Posted Journal activity only');
+ expect(html).toContain('1 selected');expect(html).toContain('Posted Journal activity only');
 });
 
 test('connected catalogs start compact with an accessible search toggle and meaningful type filters',()=>{
@@ -25,7 +25,7 @@ test('connected catalogs start compact with an accessible search toggle and mean
  expect(html).not.toContain('type="search"');
  expect(html).toContain('aria-label="Search items"');expect(html).toContain('aria-expanded="false"');
  for(const label of ['Selected only','aria-label="Item type"','Accounts','Reports','Living','Investment','2 shown']) expect(html).toContain(label);
- expect(html).toContain('Only checked items may be read; new items stay unselected.');
+ expect(html).toContain('New items stay unselected.');
  expect(html).toContain('Reports include their named aggregate scope, not just checked accounts.');
 });
 
@@ -42,7 +42,7 @@ test('unconnected setup stays open and a single item type does not add redundant
 test('an unrelated Vault selection is not silently rebound or displayed as authorized',()=>{
  const html=renderToStaticMarkup(<FinanceCoreFields catalog={catalog} selection={{workspaceId:'different-vault',recordIds:['finance-item:'+catalog.items[0].id]}} busy={false} perform={async()=>{}} onChange={()=>{}}/>);
  expect(html).toContain('role="alert"');expect(html).toContain('saved selection belongs to another Vault');
- expect(html).toContain('0 / 10 selected');expect(html).not.toContain('checked=""');
+ expect(html).toContain('0 selected');expect(html).not.toContain('checked=""');
 });
 
 test('economic and monthly reports retain explicit required dates and whole-Vault scope',()=>{
@@ -54,16 +54,16 @@ test('economic and monthly reports retain explicit required dates and whole-Vaul
  expect(html.match(/required=""/g)).toHaveLength(3);
 });
 
-test('selection cap blocks only new selections while busy disables all financial controls',()=>{
+test('more than ten selections are supported; busy disables financial controls',()=>{
  const items=Array.from({length:11},(_,index)=>({id:`account:${index}`,label:`Synthetic item ${index}`,kind:'account',segment:'living' as const}));
  const bounded:FcCatalog={...catalog,items};
  const selection={workspaceId:'synthetic',recordIds:items.slice(0,10).map(item=>'finance-item:'+item.id)};
  const html=renderToStaticMarkup(<FinanceCoreFields catalog={bounded} selection={selection} busy={false} perform={async()=>{}} onChange={()=>{}}/>);
  expect(html.match(/type="checkbox"/g)).toHaveLength(11);
- expect(html.match(/disabled=""/g)).toHaveLength(1);
- expect(html.match(/checked=""/g)).toHaveLength(10);expect(html).toContain('Selection limit reached');
+ expect(html).not.toContain('disabled=""');
+ expect(html.match(/checked=""/g)).toHaveLength(10);expect(html).toContain('Select current ordinary items');
  const paused=renderToStaticMarkup(<FinanceCoreFields catalog={bounded} selection={selection} busy={true} perform={async()=>{}} onChange={()=>{}}/>);
- expect(paused.match(/disabled=""/g)).toHaveLength(13);
+ expect(paused.match(/disabled=""/g)).toHaveLength(14);
 });
 
 test('rendering names and selections never prefetches financial evidence or changes authorization',()=>{
@@ -104,6 +104,16 @@ test('full selection validation preserves grant, Vault, uniqueness and count bou
  expect(validate(['month-to-date:2026-10-19'],'other-vault')).toBeTypeOf('string');
  expect(validate(['finance-item:account:'+'b'.repeat(32)])).toBeTypeOf('string');
  expect(validate(['month-to-date:2026-10-19','month-to-date:2026-10-19'])).toBeTypeOf('string');
- expect(validate(Array.from({length:11},(_,index)=>`month-to-date:2026-10-${String(index+1).padStart(2,'0')}`))).toBeTypeOf('string');
+ expect(validate(Array.from({length:11},(_,index)=>`month-to-date:2026-10-${String(index+1).padStart(2,'0')}`))).toBeUndefined();
  expect(validateFcSelection({workspaceId:'synthetic',recordIds:['entry:outside']})).toBeTypeOf('string');
+});
+
+test('an explicitly selected Portfolio Review is valid, but a different connection does not inherit it',()=>{
+ const id='portfolio-review:'+'c'.repeat(64), record='finance-item:'+id;
+ const updated:FcCatalog={...catalog,approvalCurrent:true,items:[...catalog.items,{id,kind:'portfolio-review',label:'Review',segment:'investment'}]};
+ const saved={workspaceId:'synthetic',recordIds:[record]};
+ expect(validateFcSelection(saved,updated)).toBeUndefined();
+ expect(draftFcSelection(updated,saved)).toEqual(saved);
+ expect(draftFcSelection({...updated,approvalCurrent:false},saved).recordIds).toEqual([]);
+ expect(draftFcSelection({...updated,items:catalog.items},saved).recordIds).toEqual([]);
 });

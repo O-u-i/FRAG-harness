@@ -1,7 +1,7 @@
 """Explicitly refreshed, directory-scoped multi-file FTS evidence."""
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from frag_api.errors import PolicyRejectedError, RagIndexNotReadyError, RagIndexStaleError
 from frag_api.request_spec import fingerprint
 from frag_api.repositories.rag_index_repository import RagIndexRepository, IndexDocument, IndexParent, IndexChunk
@@ -11,7 +11,8 @@ from frag_api.services.memory_service import search_terms
 from frag_api.services.rag_markdown import MarkdownSection, children_for
 from frag_api.services.runtime_policy import redact
 
-EXCLUDED = {"node_modules", "dist", "venv", "agents.md", "agents.override.md", "settings.json", "chatlanguagemodels.json"}
+EXCLUDED = {"node_modules", "dist", "venv", "agents.md", "agents.override.md", "settings.json", "chatlanguagemodels.json",
+    "fc.env", "private", "personal-review", "finance-captures"}
 
 
 class SourceIndex:
@@ -29,8 +30,24 @@ class SourceIndex:
             path = Path(value)
             if not value or path.is_absolute() or path.drive or ".." in path.parts or ":" in value:
                 raise PolicyRejectedError()
+        self.included = None
+        if profile.included_paths is not None:
+            self.included = sorted(self.exact_path(value) for value in profile.included_paths)
+            if len(set(value.casefold() for value in self.included)) != len(self.included):
+                raise PolicyRejectedError()
         self.scope = {"sourceId": profile.id, "root": str(self.sources.root), "excludedPaths": profile.excluded_paths}
+        if self.included is not None:
+            self.scope["includedPaths"] = self.included
         self.repository = RagIndexRepository(Path(directory) / (fingerprint(self.scope) + ".sqlite3"))
+
+    def exact_path(self, value):
+        normalized = value.replace("\\", "/")
+        path = PurePosixPath(normalized)
+        if (len(value) > 1000 or any(c in normalized for c in ':*?"<>|') or any(ord(c) < 32 for c in normalized)
+                or any(not part or part in {'.', '..'} or part.rstrip(' .') != part for part in normalized.split('/'))
+                or self.excluded(path) or path.suffix.lower() not in SUPPORTED):
+            raise PolicyRejectedError()
+        return normalized
 
     def excluded(self, path):
         parts = path.parts
@@ -41,13 +58,20 @@ class SourceIndex:
 
     def manifest(self):
         files = {}
+        if self.included is not None:
+            for relative in self.included:
+                metadata, _ = self.sources.read_snapshot(relative)
+                files[relative] = metadata.sha256
+            parser = PARSER_VERSION + "/markdown-hierarchy-v2" + ("/tex-lines-v1" if any(
+                Path(value).suffix.lower() == ".tex" for value in files) else "")
+            return {"scope": self.scope, "parserVersion": parser, "files": files}
         for directory, folders, names in os.walk(self.sources.root, followlinks=False):
             parent = Path(directory)
             folders[:] = sorted(name for name in folders if not self.excluded((parent / name).relative_to(self.sources.root)) and not self.sources._is_reparse_point(parent / name))
             for name in sorted(names):
                 path = parent / name
                 relative = path.relative_to(self.sources.root)
-                if self.excluded(relative) or path.suffix.lower() not in SUPPORTED or self.sources._is_reparse_point(path):
+                if self.excluded(relative) or path.suffix.lower() not in SUPPORTED or path.suffix.lower() == ".tex" or self.sources._is_reparse_point(path):
                     continue
                 metadata, _ = self.sources.read_snapshot(relative.as_posix())
                 files[relative.as_posix()] = metadata.sha256
@@ -129,7 +153,7 @@ class SourceIndex:
             text = parent.text[start:start + 2200]
             evidence_id = fingerprint({"parent": parent_id, "revision": revision})[:24]
             evidence.append({"evidenceId": evidence_id, "sourceId": self.profile.id, "locatorId": parent.locator_id,
-                "locatorLabel": parent.locator_label, "text": text, "sourceUri": self.sources._resolve(relative).as_uri(),
+                "locatorLabel": parent.locator_label, "text": text,
                 "relativePath": relative, "parentId": parent_id, "windowed": start > 0 or len(text) < len(parent.text)})
             bindings.append(SourceBinding(identity=self.identity(relative, revision), revision=revision, parserVersion=manifest["parserVersion"], locatorIds=(parent.locator_id,), evidenceIds=(evidence_id,)))
         self.ready()
@@ -162,7 +186,7 @@ class SourceIndex:
             key = fingerprint({"identity": identity.model_dump(by_alias=True), "role": "confirmed_plan"})[:24]
             result.append({"evidenceId": key, "sourceId": self.profile.id, "locatorId": "document",
                 "locatorLabel": "Complete confirmed plan", "relativePath": relative,
-                "sourceUri": self.sources._resolve(relative).as_uri(), "text": redact(data.decode("utf-8-sig")),
+                "text": redact(data.decode("utf-8-sig")),
                 "windowed": False, "role": "confirmed_plan", "planRevision": revision})
             bindings.append(SourceBinding(identity=identity, revision=revision, parserVersion=manifest["parserVersion"],
                 locatorIds=("document",), evidenceIds=(key,)))

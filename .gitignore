@@ -17,6 +17,7 @@ tmp/
 .local-plan-e/
 .local-agent-context.json
 .local-guidance/
+.local-verification/
 .local-acceptance/
 .pytest_cache/
 *.tsbuildinfo
@@ -167,3 +168,15 @@ local-sources/**
 !/packages/v1.14.0/frag-host-1.14.0.zip
 !/packages/v1.14.0/frag-bridge-1.14.0.vsix
 !/packages/v1.14.0/receipt-1.14.0.json
+
+!/packages/v1.14.1/
+/packages/v1.14.1/*
+!/packages/v1.14.1/frag-host-1.14.1.zip
+!/packages/v1.14.1/frag-bridge-1.14.1.vsix
+!/packages/v1.14.1/receipt-1.14.1.json
+
+!/packages/v1.14.2/
+/packages/v1.14.2/*
+!/packages/v1.14.2/frag-host-1.14.2.zip
+!/packages/v1.14.2/frag-bridge-1.14.2.vsix
+!/packages/v1.14.2/receipt-1.14.2.json

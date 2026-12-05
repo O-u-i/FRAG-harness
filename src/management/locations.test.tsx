@@ -8,36 +8,24 @@ vi.mock('react',async original=>({...await original<typeof import('react')>(),
 vi.mock('./client',()=>({request:vi.fn()}));
 import {request} from './client';
 import {LocationsPanel} from './locations';
-import {AcceptancePanel} from './acceptance';
 type Node=ReactElement<Record<string,any>>;
 function render(component:()=>ReactElement){hooks.cursor=0;const element=component() as Node;return (typeof element.type==='function'?(element.type as (props:Record<string,any>)=>ReactElement)(element.props):element) as Node;}
 function nodes(node:ReactNode):Node[]{if(Array.isArray(node))return node.flatMap(nodes);if(!node||typeof node!=='object'||!('props' in node))return [];const value=node as Node;return [value,...nodes(value.props.children)];}
 function reset(){hooks.effects.forEach(effect=>effect?.cleanup?.());hooks.states=[];hooks.effects=[];hooks.cursor=0;vi.mocked(request).mockReset();}
-const oldWorkspace={root:'old',sourceRoot:'old/sources',planPath:'old/sources/synthetic-plan.md',prepared:true};
-
-test('a successful changed picker result notifies locations without authorizing or indexing',async()=>{
-  reset();hooks.states[0]=oldWorkspace;const changed=vi.fn();
-  vi.mocked(request).mockResolvedValue({...oldWorkspace,root:'new'});
-  const view=render(()=> <AcceptancePanel open onToggle={()=>{}} onUseSource={()=>{}} onLocationChange={changed}/>);
-  const pick=nodes(view).find(node=>node.type==='button'&&node.props.children==='Choose location…')!;
-  pick.props.onClick();await Promise.resolve();await Promise.resolve();
-  expect(changed).toHaveBeenCalledOnce();expect(request).toHaveBeenCalledExactlyOnceWith('workspace-pick',{});
-  reset();hooks.states[0]=oldWorkspace;vi.mocked(request).mockResolvedValue(oldWorkspace);
-  const unchanged=nodes(render(()=> <AcceptancePanel open onToggle={()=>{}} onUseSource={()=>{}} onLocationChange={changed}/>)).find(node=>node.type==='button'&&node.props.children==='Choose location…')!;
-  unchanged.props.onClick();await Promise.resolve();expect(changed).toHaveBeenCalledOnce();
-  reset();
-});
-
-test('expanded locations refresh on revision change and ignore an older pending result',async()=>{
+test('Settings reads the actual project database and ignores a stale response after close/reopen',async()=>{
   reset();let finishOld!:(value:unknown)=>void;
   vi.mocked(request).mockImplementationOnce(()=>new Promise(resolve=>{finishOld=resolve;}));
-  const view=render(()=> <LocationsPanel refreshKey={0}/>);
+  const view=render(()=> <LocationsPanel/>);
   expect(request).not.toHaveBeenCalled();
-  view.props.onToggle({currentTarget:{open:true}});render(()=> <LocationsPanel refreshKey={0}/>);
+  view.props.onToggle({currentTarget:{open:true}});render(()=> <LocationsPanel/>);
   expect(request).toHaveBeenCalledExactlyOnceWith('locations-info');
-  const fresh={stateRoot:'state',hostRoot:'host',acceptanceRoot:'new',sourceRoot:'new/sources',planPath:'new/sources/synthetic-plan.md'};
-  vi.mocked(request).mockResolvedValueOnce(fresh);render(()=> <LocationsPanel refreshKey={1}/>);await Promise.resolve();
-  expect(hooks.states[0]).toEqual(fresh);finishOld({...fresh,acceptanceRoot:'old'});await Promise.resolve();
+  view.props.onToggle({currentTarget:{open:false}});render(()=> <LocationsPanel/>);
+  const fresh={stateRoot:'state',hostRoot:'host',storageRoot:'root',storageSource:'VS Code globalStorageUri',runtimeDatabase:'state/runtime.sqlite3',indexRoot:'state/rag/native',evidenceMaxTokens:1234};
+  vi.mocked(request).mockResolvedValueOnce(fresh);
+  view.props.onToggle({currentTarget:{open:true}});render(()=> <LocationsPanel/>);await Promise.resolve();
+  expect(hooks.states[0]).toEqual(fresh);finishOld({...fresh,stateRoot:'old'});await Promise.resolve();
   expect(hooks.states[0]).toEqual(fresh);expect(request).toHaveBeenCalledTimes(2);
+  const code=nodes(render(()=> <LocationsPanel/>)).filter(item=>item.type==='code').map(item=>item.props.children);
+  expect(code).toContain('state/runtime.sqlite3');expect(code).toContain('state/rag/native');
   reset();
 });

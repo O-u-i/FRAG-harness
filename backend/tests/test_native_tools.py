@@ -1,3 +1,4 @@
+from conftest import approval
 from pathlib import Path
 import json
 import sqlite3
@@ -30,7 +31,7 @@ def setup(tmp_path):
 
 def search(tools, query='apples'):
     pack = tools.search(SearchInput(query=query, topK=10))
-    return tools.complete(CompleteInput(runId=pack['runId']))
+    return tools.complete(CompleteInput(**approval(pack)))
 
 
 def test_multifile_search_read_and_source_change(setup):
@@ -41,15 +42,15 @@ def test_multifile_search_read_and_source_change(setup):
     assert 'synthetic-secret' not in canonical_json(pack)
     assert tools.repository.get(pack['runId']).result_digest == fingerprint(pack)
     read = tools.read(ReadInput(searchRunId=pack['runId'], evidenceIds=[pack['evidence'][0]['evidenceId']]))
-    tools.complete(CompleteInput(runId=read['runId']))
+    tools.complete(CompleteInput(**approval(read)))
     with pytest.raises(RuntimeConflictError):
-        tools.complete(CompleteInput(runId=read['runId']))
+        tools.complete(CompleteInput(**approval(read)))
     with pytest.raises(PolicyRejectedError):
         tools.read(ReadInput(searchRunId=pack['runId'], evidenceIds=['outside']))
     pending = tools.search(SearchInput(query='apples'))
     (root/'b.md').write_text('# Changed\napples changed')
     with pytest.raises(RagIndexStaleError):
-        tools.complete(CompleteInput(runId=pending['runId']))
+        tools.complete(CompleteInput(**approval(pending)))
     tools.index('kb').build()
     (root/'b.md').unlink()
     with pytest.raises(RagIndexStaleError):
@@ -71,7 +72,7 @@ def test_memory_manual_review_pins_and_legacy_are_readonly(setup):
     assert pending['memoryBackground'][0]['version'] == active.version
     tools.memory.revise(active.id, MemoryRevisionRequest(version=active.version, text='Edited background'))
     with pytest.raises(PolicyRejectedError):
-        tools.complete(CompleteInput(runId=pending['runId']))
+        tools.complete(CompleteInput(**approval(pending)))
     with tools.repository.connection() as db:
         db.execute('CREATE TABLE runs (id TEXT PRIMARY KEY, record TEXT NOT NULL)')
         body = json.dumps({'unknownLegacySchema':True,'preparedCall':{'doNotReplay':True}})
@@ -91,7 +92,7 @@ def test_private_api_strict_input_no_old_routes(setup):
     auth = {'authorization':'Bearer '+'x'*64}
     assert client.get('/api/health').status_code == 403
     assert client.get('/api/health', headers={**auth,'origin':'https://untrusted.example'}).status_code == 403
-    assert client.get('/api/health', headers=auth).json()['serviceVersion'] == '1.14.0'
+    assert client.get('/api/health', headers=auth).json()['serviceVersion'] == '1.15.0'
     for body in ['{"query":"apples","query":"other"}', '{"query":"apples","topK":NaN}', '{"query":"apples","path":"../secret"}']:
         assert client.post('/api/tools/frag_search', headers=auth, content=body).status_code == 422
     assert client.post('/api/manage/source-save', headers=auth, json={'id':'bad','root':'invalid','approved':1}).status_code == 422
@@ -100,7 +101,8 @@ def test_private_api_strict_input_no_old_routes(setup):
         assert client.get(path, headers=auth).status_code == 404
     tools.index('kb').build()
     pack = client.post('/api/tools/frag_search', headers=auth, json={'query':'apples'}).json()
-    final = client.post('/api/tools/complete', headers=auth, json={'runId':pack['runId'],'omittedEvidenceIds':[pack['evidence'][-1]['evidenceId']],'tokenCount':17}).json()
+    final = client.post('/api/tools/complete', headers=auth,
+        json=approval(pack, [pack['evidence'][-1]['evidenceId']], tokens=17, budget=32)).json()
     assert len(final['evidence']) == len(pack['evidence'])-1
     assert tools.repository.get(pack['runId']).output_tokens == 17
 
@@ -133,7 +135,132 @@ def test_profile_revision_cancellation_and_scope_changes(setup):
     pending = tools.search(SearchInput(query='apples'))
     tools.repository.save_profile(profile.model_copy(update={'enabled':False}))
     with pytest.raises(PolicyRejectedError):
-        tools.complete(CompleteInput(runId=pending['runId']))
+        tools.complete(CompleteInput(**approval(pending)))
+
+
+def test_pending_and_rejected_payloads_stay_out_of_sqlite_overview_and_run_get(setup):
+    _, tools, _, app = setup
+    tools.index('kb').build()
+    client = TestClient(app, headers={'authorization':'Bearer '+'x'*64})
+    cases = [({}, 'failed'), ({'failure':'TOOL_RESULT_FAILED'}, 'failed'), ({'cancelled':True}, 'cancelled')]
+    for request, end in cases:
+        pending = client.post('/api/tools/frag_search', json={'query':'apples'}).json()
+        key = pending['runId']
+        for action, body in [('overview', {}), ('run-get', {'runId':key})]:
+            response = client.post('/api/manage/'+action,json=body)
+            assert 'Evidence alpha apples.' not in response.text and 'synthetic-secret' not in response.text
+        client.post('/api/tools/complete', json={'runId':key,**request})
+        with tools.repository.connection() as db:
+            row = json.loads(db.execute('SELECT record FROM tool_runs WHERE id=?',(key,)).fetchone()[0])
+        assert row['status'] == end and row['pack'] is None and not row['input'] and not row['sourceBindings']
+        assert client.post('/api/tools/complete', json=approval(pending)).status_code == 409
+
+
+@pytest.mark.parametrize("alter", ["wrong-payload", "above-host", "above-override", "missing-tokenizer"])
+def test_approval_is_exact_and_never_overrides_budget(setup, alter):
+    _, tools, _, app = setup
+    tools.index('kb').build()
+    client = TestClient(app, headers={'authorization':'Bearer '+'x'*64})
+    pending = client.post('/api/tools/frag_search', json={'query':'apples'}).json()
+    confirmed = approval(pending, tokens=10, budget=20, max_tokens=15)
+    if alter == 'wrong-payload': confirmed['omittedEvidenceIds'] = [pending['evidence'][0]['evidenceId']]
+    if alter == 'above-host': confirmed['hostTokenBudget'] = 8
+    if alter == 'above-override': confirmed['maxTokens'] = 8
+    if alter == 'missing-tokenizer':
+        confirmed.update(tokenCount=None, hostTokenBudget=None)
+    assert client.post('/api/tools/complete', json=confirmed).status_code == 403
+    assert tools.repository.get(pending['runId']).pack is None
+
+
+def test_cancellation_wins_during_revision_check_and_release_is_single_use(setup, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    _, tools, _, app = setup
+    tools.index('kb').build()
+    entered, resume = Event(), Event()
+    auth = {'authorization':'Bearer '+'x'*64}
+    original = tools.validate_current
+    def slow(*args):
+        entered.set()
+        assert resume.wait(5)
+        return original(*args)
+    monkeypatch.setattr(tools, 'validate_current', slow)
+    with TestClient(app, headers=auth) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        pending = client.post('/api/tools/frag_search',json={'query':'apples'}).json()
+        result = pool.submit(client.post,'/api/tools/complete',json=approval(pending))
+        try:
+            assert entered.wait(5)
+            assert client.post('/api/tools/complete',json={'runId':pending['runId'],'cancelled':True}).json() == {'cancelled':True}
+        finally:
+            resume.set()
+        assert result.result(timeout=5).status_code == 409
+        cancelled = tools.repository.get(pending['runId'])
+        assert cancelled.status == 'cancelled' and cancelled.pack is None
+        saved = client.post('/api/tools/frag_search',json={'query':'apples'}).json()
+        assert client.post('/api/tools/complete',json=approval(saved)).status_code == 200
+        for request in (approval(saved), {'runId':saved['runId'],'cancelled':True}):
+            assert client.post('/api/tools/complete', json=request).status_code == 409
+        assert tools.repository.get(saved['runId']).pack == saved
+
+
+def test_expired_preview_cannot_be_completed(setup, monkeypatch):
+    _, tools, _, app = setup
+    tools.index('kb').build()
+    with TestClient(app, headers={'authorization':'Bearer '+'x'*64}) as api:
+        pending = api.post('/api/tools/frag_search', json={'query':'apples'}).json()
+        deadline = tools._pending[pending['runId']].expires_at
+        monkeypatch.setattr('frag_api.services.evidence_tools.monotonic', lambda: deadline)
+        assert api.post('/api/tools/complete', json=approval(pending)).status_code == 409
+        expired = tools.repository.get(pending['runId'])
+        assert (expired.status, expired.error_code, expired.pack) == ('interrupted', 'PREVIEW_EXPIRED', None)
+
+
+def test_legacy_receipt_decodes_without_reactivating_c(setup):
+    _, _, _, app = setup
+    from frag_api.schemas.workflow import WorkflowReceipt
+    from frag_api.services.workflow_budget import WorkflowBudget
+    receipt = WorkflowReceipt(id='a'*32, ruleVersion='recommendation-bounded-review-v1',
+        revision=1, stage='finished', status='refused', reasonCode='REVIEW_MISSING',
+        createdAt='2026-10-20T00:00:00+00:00', updatedAt='2026-10-20T00:00:01+00:00', budget=WorkflowBudget().snapshot())
+    app.state.workflows.save(receipt)
+    client = TestClient(app, headers={'authorization':'Bearer '+'x'*64})
+    result = client.post('/api/manage/overview',json={}).json()
+    assert result['workflowReceipts'][0]['reasonCode'] == 'REVIEW_MISSING'
+    assert result['recommendations']['available'] is False
+
+
+def test_exact_files_and_latex_evidence_retains_original_lines_without_includes(setup):
+    root, tools, profile, _ = setup
+    paper = root/'published/paper.tex'; paper.parent.mkdir()
+    paper.write_text(r"""\documentclass{article}
+\begin{document}
+% private-comment-sentinel
+\section{Liquidity}
+Observed liquidity is 17 units. This is not a forecast.
+\input{unapproved.tex}
+\subsection{Limitations}
+Uncertainty remains.
+\end{document}
+""",encoding='utf8')
+    (paper.parent/'unapproved.tex').write_text('liquidity private-include-sentinel')
+    for name in ['.private','Personal-Review','finance-captures','build']:
+        path = root/name/'index.md'; path.parent.mkdir(); path.write_text('liquidity excluded sentinel')
+        if name != 'build':
+            with pytest.raises(PolicyRejectedError):
+                from frag_api.services.source_index import SourceIndex
+                SourceIndex(profile.model_copy(update={'included_paths':[name+'/index.md']}), tools.index_root)
+    tools.repository.save_profile(profile.model_copy(update={'included_paths':['published/paper.tex'], 'excluded_paths':['build']}))
+    assert tools.index('kb').build()['documentCount'] == 1
+    found = search(tools,'liquidity')
+    assert {item['relativePath'] for item in found['evidence']} == {'published/paper.tex'}
+    item = next(item for item in found['evidence'] if 'Observed liquidity' in item['text'])
+    assert item['locatorId'] == 'lines-4-6' and item['locatorLabel'] == 'Liquidity · lines 4–6'
+    final = tools.read(ReadInput(searchRunId=found['runId'], evidenceIds=[item['evidenceId']]))
+    delivered = tools.complete(CompleteInput(**approval(final)))
+    assert 'private-include-sentinel' not in canonical_json(delivered) and 'private-comment-sentinel' not in canonical_json(delivered)
+    assert str(root) not in canonical_json(delivered)
+    (paper.parent/'later.tex').write_text('liquidity not automatically selected')
+    assert tools.index('kb').status()['state'] == 'ready'
 
 
 def test_redaction_handles_legacy_secret_fields_and_quoted_source_keys():

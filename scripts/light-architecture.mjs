@@ -96,7 +96,7 @@ const args = process.argv.slice(2);
 const checkOnly = args.includes('--check');
 assert(args.every(arg=>arg==='--check'), 'Use --check or no arguments.');
 const selectedDiagrams = diagrams;
-const receiptPath = '.local-plan-e/native-tools/diagram-light-transform.json';
+const receiptPath = '.local-verification/native-tools/diagram-light-transform.json';
 let priorReceipt = null;
 try { priorReceipt = JSON.parse(readFileSync(receiptPath, 'utf8')); } catch {}
 const artifacts = selectedDiagrams.flatMap((diagram) => ['html', 'svg'].filter(extension => extension === 'html' || existsSync(`docs/architecture/${diagram}.svg`)).map((extension) => {
@@ -115,7 +115,7 @@ if (!checkOnly) {
   const previous = artifacts.every((artifact) => !artifact.changed) ? priorReceipt : null;
   if (!previous) writeFileSync(receiptPath, JSON.stringify({
     schemaVersion: 1, transformation: 'project light-only output derived from Archify 2.17',
-    upstreamArchifyDelivery: 'Unchanged historical receipt; it does not attest the transformed final bytes.',
+    upstreamArchifyDelivery: 'Archify delivery attests generated HTML, not transformed light-only bytes.',
     sourceJsonChanged: false, authoredSvgContentChanged: false,
     artifacts: artifacts.map(({ original, output, ...receipt }) => {
       const prior = priorReceipt?.artifacts.find((item) => item.path === receipt.path);

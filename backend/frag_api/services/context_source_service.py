@@ -23,7 +23,7 @@ from frag_api.schemas.context_source import (
 )
 from frag_api.services.rag_markdown import sections_from_markdown
 
-SUPPORTED = {".md": "md", ".txt": "txt", ".pdf": "pdf", ".docx": "docx",
+SUPPORTED = {".md": "md", ".txt": "txt", ".tex": "tex", ".pdf": "pdf", ".docx": "docx",
              ".csv": "csv", ".xlsx": "xlsx", ".html": "html", ".htm": "html"}
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_EXTRACTED_CHARS = 200_000
@@ -157,6 +157,36 @@ class ContextSourceService:
             _section(f"section-{index + 1}", "section", f"Text block {index + 1}", chunk)
             for index, chunk in enumerate(chunks)
         ], []
+
+    def _parse_tex(self, data: bytes):
+        """Read literal source sections; never expand macros, follow includes or compile."""
+        lines = [(number, re.split(r'(?<!\\)(?:\\\\)*%', line, maxsplit=1)[0])
+                 for number, line in enumerate(data.decode('utf-8-sig').splitlines(), 1)]
+        document = next((i for i, (_, line) in enumerate(lines) if line.strip() == r'\begin{document}'), -1)
+        sections, hierarchy, content = [], {}, []
+        heading = re.compile(r'^\s*\\(chapter|section|subsection|subsubsection|paragraph)\*?(?:\[[^\]]*\])?\{([^{}]+)\}')
+        levels = ('chapter', 'section', 'subsection', 'subsubsection', 'paragraph')
+
+        def flush():
+            visible = [(number, line) for number, line in content if line.strip()]
+            if visible:
+                first, last = visible[0][0], visible[-1][0]
+                label = ' / '.join(hierarchy.values()) or 'LaTeX source'
+                sections.append(_section(f'lines-{first}-{last}', 'section', f'{label} · lines {first}–{last}',
+                    '\n'.join(line for _, line in content)))
+            content.clear()
+
+        for number, line in lines[document + 1:]:
+            if line.strip() == r'\end{document}':
+                break
+            if match := heading.match(line):
+                flush()
+                level = levels.index(match[1])
+                hierarchy = {key: title for key, title in hierarchy.items() if key < level}
+                hierarchy[level] = match[2]
+            content.append((number, line))
+        flush()
+        return sections, ['LaTeX source is literal; includes and macros are not expanded.']
 
     def _parse_html(self, data: bytes):
         soup = BeautifulSoup(data.decode("utf-8-sig"), "html.parser")

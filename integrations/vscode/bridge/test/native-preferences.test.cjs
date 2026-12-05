@@ -13,7 +13,7 @@ test('presentation preferences are strictly bounded, local and durable; native S
   const module={exports:{}};
   vm.runInNewContext(readFileSync(join(__dirname,'../extension.cjs'),'utf8'),{module,process,URL,AbortController,require(name){
     if(name==='vscode')return vscode;if(name==='./host-launcher.cjs')return {launchHost:async()=>owned};
-    if(name==='./tool-result.cjs')return require('../tool-result.cjs');if(name==='./acceptance-workspace.cjs')return require('../acceptance-workspace.cjs');
+    if(name==='./tool-result.cjs')return require('../tool-result.cjs');if(name==='./evidence-preview.cjs')return require('../evidence-preview.cjs');
     if(name==='node:fs')return {readFileSync:()=>'<head></head>'};return require(name);
   }});
   module.exports.activate({subscriptions:[],globalStorageUri:{fsPath:'synthetic'},globalState:{get:()=>stored,async update(key,value){if(saveFails)throw Error('synthetic private persistence failure');saved.push({key,value});stored=value;}}});

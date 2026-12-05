@@ -1,4 +1,5 @@
 """Private loopback API for the extension; not a standalone browser application."""
+from asyncio import get_running_loop
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -7,18 +8,20 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 from frag_api import errors
-from frag_api.fc_connection import configured_reader, prepare_configuration, validate_selection, ensure_bundled_reader
-from frag_api.request_spec import strict_json
+from frag_api.fc_connection import authorized_records, configured_reader, import_configuration, ensure_bundled_reader
+from frag_api.fc_reader import _checked_package
+from frag_api.request_spec import fingerprint, strict_json
 from frag_api.repositories.tool_store import ToolStore
 from frag_api.repositories.workflow_store import WorkflowStore
 from frag_api.schemas import memory as m
 from frag_api.schemas.native import SourceProfile, SearchInput, ReadInput, FcInput, CompleteInput, ToolRun, RunLookupInput, PlanConfirmationInput
 from frag_api.services.context_source_service import ContextSourceError
-from frag_api.services.evidence_tools import EvidenceTools
+from frag_api.services.evidence_tools import EvidenceTools, PREVIEW_SECONDS
 from frag_api.services.runtime_policy import redact_value
 
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 ERROR_CODES = {
     errors.PolicyRejectedError: (403, "POLICY_REJECTED"),
     errors.RuntimeConflictError: (409, "REVISION_CONFLICT"),
@@ -44,22 +47,43 @@ def create_app(state: Path, secret: str, *, installation: Path | None = None):
         if installation is not None:
             # Obtain the project's sole-owner lease before changing reader files.
             ensure_bundled_reader(installation, state)
-        try:
-            profile = store.profile('finance-core')
-        except errors.RuntimeNotFoundError:
-            profile = None
-        fc, fc_secrets = configured_reader(state, profile)
-        fc_state = ("available" if any(fc_secrets) else "connection_required") if fc else "not_installed_or_disabled"
+        fc = configured_reader(state)
+        fc_state = ('connected' if fc else 'connection_required') if _checked_package(state / 'plugins', 'finance-core') else 'not_installed_or_disabled'
     except (errors.PluginValidationError, OSError, ValueError):
-        fc, fc_secrets, fc_state = None, (), "connection_required"
+        fc, fc_state = None, "connection_required"
     tools = EvidenceTools(store, state / "rag/native", fc)
-    tools.redaction_secrets += fc_secrets
     workflows = WorkflowStore(store)
+    expiry_timers = {}
+    selection_nonce = uuid4().hex
+
+    def schedule_expiry(run_id):
+        def expire():
+            expiry_timers.pop(run_id, None)
+            tools.expire_preview(run_id)
+        expiry_timers[run_id] = get_running_loop().call_later(PREVIEW_SECONDS, expire)
+
+    def clear_expiry(run_id):
+        timer = expiry_timers.pop(run_id, None)
+        if timer:
+            timer.cancel()
+
+    def connection_revision(candidate, options):
+        # Opaque, process-scoped management reference; never expose a credential digest.
+        return fingerprint([selection_nonce, candidate.approval_binding,
+            options["workspace"], options["readGrant"], options["items"]])
+
+    def connection_metadata(candidate, options):
+        return redact_value({**options, 'approvalCurrent': store.fc_approval_binding() == candidate.approval_binding,
+            'connectionRevision': connection_revision(candidate, options)},
+            tools.redaction_secrets)
+
     @asynccontextmanager
     async def lifespan(_):
         try:
             yield
         finally:
+            for timer in expiry_timers.values():
+                timer.cancel()
             store.close()
     app = FastAPI(title="FRAG Evidence Tools", version=VERSION, lifespan=lifespan,
         docs_url=None, redoc_url=None, openapi_url=None)
@@ -85,25 +109,39 @@ def create_app(state: Path, secret: str, *, installation: Path | None = None):
         if name == "complete":
             complete = CompleteInput.model_validate(body)
             try:
-                return tools.complete(complete)
+                if complete.cancelled or complete.failure:
+                    return tools.complete(complete)
+                prepared = await run_in_threadpool(tools.check_completion, complete)
+                # Let a cancellation request win while evidence is revalidated. After the
+                # serialized commit cancellation cannot undo handoff or imply consumption.
+                if await request.is_disconnected():
+                    tools.finish_without_pack(complete.run_id, "cancelled", missing_ok=True)
+                    raise errors.RuntimeConflictError()
+                return tools.release(*prepared)
             except Exception as error:
-                run = store.get(complete.run_id)
-                if run.status == "prepared":
-                    store.save(run.model_copy(update={"status": "failed", "pack": None,
-                        "error_code": ERROR_CODES.get(type(error), (500, "LOCAL_OPERATION_FAILED"))[1]}))
+                tools.finish_without_pack(complete.run_id, "failed",
+                    ERROR_CODES.get(type(error), (500, "LOCAL_OPERATION_FAILED"))[1], missing_ok=True)
                 raise
+            finally:
+                clear_expiry(complete.run_id)
         schemas = {"frag_search": SearchInput, "frag_read": ReadInput, "frag_fc_read": FcInput}
         methods = {"frag_search": tools.search, "frag_read": tools.read, "frag_fc_read": tools.fc_read}
         if name not in schemas:
             raise errors.RuntimeNotFoundError()
         value = schemas[name].model_validate(body)
         try:
-            return methods[name](value)
+            pack = await run_in_threadpool(methods[name], value)
         except Exception as error:
-            store.save(ToolRun(id=uuid4().hex, tool=name, input=redact_value(body, tools.redaction_secrets),
+            store.save(ToolRun(id=uuid4().hex, tool=name, input={},
                 createdAt=datetime.now(timezone.utc).isoformat(), status="failed",
                 errorCode=ERROR_CODES.get(type(error), (500, "LOCAL_OPERATION_FAILED"))[1]))
             raise
+        schedule_expiry(pack["runId"])
+        if await request.is_disconnected():
+            tools.finish_without_pack(pack["runId"], "cancelled", missing_ok=True)
+            clear_expiry(pack["runId"])
+            raise errors.RuntimeConflictError()
+        return pack
     @app.post("/api/manage/{action}")
     async def manage(action: str, request: Request):
         nonlocal fc_state
@@ -111,53 +149,54 @@ def create_app(state: Path, secret: str, *, installation: Path | None = None):
         if not isinstance(body, dict):
             raise ValueError()
         if action == "overview" and not body:
+            tools.expire_previews()
             memory = tools.memory.records()
             with store.connection() as db:
                 records = [{**item.model_dump(by_alias=True), "legacyReadOnly": not bool(db.execute("SELECT 1 FROM tool_runs WHERE id=?", (item.provenance_run_id,)).fetchone())} for item in memory]
+            state_label = fc_state
+            if tools.fc is not None:
+                try:
+                    tools.fc.check_file()
+                    state_label = ("saved_authorization" if tools.fc.approval_binding == store.fc_approval_binding()
+                        else "connected_selection_required")
+                except (errors.PluginValidationError, OSError):
+                    state_label = "connection_required"
             return {"version": VERSION, "sources": store.profiles(), "runs": store.runs(),
-                "memory": records, "fcState": fc_state, "workflowReceipts": workflows.receipts(),
+                "memory": records, "fcState": state_label, "workflowReceipts": workflows.receipts(),
                 "recommendations": {"available": False, "reasonCode": "CARRIER_UNAVAILABLE"}}
-        if action == 'fc-connection-prepare' and not body:
-            return prepare_configuration(state)
+        if action == 'fc-connection-import' and set(body) == {'configuration'}:
+            candidate, options = import_configuration(state, body['configuration'])
+            tools.fc = candidate
+            tools.redaction_secrets = tuple(dict.fromkeys((*tools.redaction_secrets, candidate.secret)))
+            return connection_metadata(candidate, options)
         if action == 'fc-connection-check' and not body:
-            # A changed/failed connection never inherits the previous authorization.
-            # Invalidate pending deliveries before inspecting the new credentials.
-            try:
-                previous = store.profile('finance-core')
-            except errors.RuntimeNotFoundError:
-                previous = None
-            if previous is not None:
-                store.save_profile(previous.model_copy(update={'enabled': False, 'fc_selection': None}))
-            tools.fc, fc_state = None, 'connection_required'
-            candidate, secrets = configured_reader(state, require_file=True)
-            if candidate is None:
+            if tools.fc is None:
                 raise errors.PluginValidationError()
-            options = candidate.connection_options()
-            tools.fc, fc_state = candidate, 'connected_selection_required'
-            tools.redaction_secrets += secrets
-            return options
+            return connection_metadata(tools.fc, tools.fc.connection_options())
         if action == "run-get":
             return store.get(RunLookupInput.model_validate(body).run_id)
         if action == "plan-confirm":
             return tools.confirm_plan(PlanConfirmationInput.model_validate(body))
         if action == "source-save":
+            connection = body.pop("connectionRevision", None)
             profile = SourceProfile.model_validate(body)
-            candidate = None
+            binding = None
             if profile.kind == "local":
+                if connection is not None:
+                    raise errors.PolicyRejectedError()
                 from frag_api.services.source_index import SourceIndex
                 SourceIndex(profile, tools.index_root)
-            elif profile.enabled and (profile.fc_selection is not None or (state / 'fc.env').exists()):
-                if profile.fc_selection is None:
+            elif profile.enabled:
+                candidate = tools.fc
+                if profile.fc_selection is None or candidate is None:
                     raise errors.PolicyRejectedError()
-                candidate, secrets = configured_reader(state, profile, require_file=True)
-                if candidate is None:
-                    raise errors.PluginValidationError()
-                validate_selection(candidate, profile)
-            saved = store.save_profile(profile)
-            if candidate is not None:
-                tools.fc, fc_state = candidate, 'available'
-                tools.redaction_secrets += secrets
-            return saved
+                options = candidate.connection_options()
+                if connection != connection_revision(candidate, options):
+                    raise errors.RuntimeConflictError()
+                if set(authorized_records(options, profile.fc_selection)) != set(profile.fc_selection.record_ids):
+                    raise errors.PolicyRejectedError()
+                binding = candidate.approval_binding
+            return store.save_profile(profile, fc_binding=binding)
         if action in {"source-status", "source-build"} and set(body) == {"sourceId"} and isinstance(body["sourceId"], str):
             index = tools.index(body["sourceId"])
             return index.build() if action == "source-build" else index.status()

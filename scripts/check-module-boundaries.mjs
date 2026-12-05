@@ -16,6 +16,9 @@ for(const file of files('src').filter(p=>/\.(tsx?|jsx?)$/.test(p))) {
 for(const name of ['langgraph','openai']) if(readFileSync('backend/pyproject.toml','utf8').includes('"'+name)) violations.push('Retired dependency: '+name);
 const manifest=JSON.parse(readFileSync('integrations/vscode/bridge/package.json','utf8'));
 if(JSON.stringify(manifest.contributes.languageModelTools.map(t=>t.name).sort()) !== JSON.stringify(['frag_fc_read','frag_read','frag_search'])) violations.push('Native tool surface drift');
-for(const path of ['backend/frag_api/plugin_host.py','integrations/vscode/bridge/model-bridge.cjs','agents.html','plugins/kb/adapter.py']) if(existsSync(path)) violations.push('Retired executable still exists: '+path);
+for(const path of ['backend/frag_api/plugin_host.py','integrations/vscode/bridge/model-bridge.cjs','agents.html','plugins/kb/adapter.py',
+ 'backend/frag_api/services/review_artifact.py','backend/frag_api/services/review_workflow.py',
+ 'integrations/vscode/bridge/acceptance-workspace.cjs','src/management/acceptance.tsx']) if(existsSync(path)) violations.push('Retired executable still exists: '+path);
+if(manifest.contributes.commands.some(command=>command.command==='frag.acceptance') || 'frag.acceptanceRoot' in manifest.contributes.configuration.properties) violations.push('Retired acceptance entry point');
 if(violations.length) throw new Error(violations.join('\n'));
 console.log('Native ownership, source authority, no credential Webview and retired-path boundaries passed.');

@@ -23,12 +23,15 @@ def test_mit_metadata_and_package_notices(tmp_path):
 
     # Exercise the real packager with synthetic inputs, never a live FC service.
     package = runpy.run_path(str(ROOT / 'scripts/package-agents.py'))
+    retired_modules = {'services/review_artifact.py', 'services/review_workflow.py'}
+    assert retired_modules.isdisjoint(package['BACKEND'])
+    sample_modules = {'services/evidence_tools.py', 'schemas/workflow.py'}
     build = package['build']
     state = build.__globals__
     root = tmp_path / 'source'
     view = tmp_path / 'view'
     out = tmp_path / 'output'
-    state.update(ROOT=root, VIEW=view, OUT=out, BACKEND=[])
+    state.update(ROOT=root, VIEW=view, OUT=out, BACKEND=sorted(sample_modules))
 
     def write(name, value):
         target = root / name
@@ -44,8 +47,9 @@ def test_mit_metadata_and_package_notices(tmp_path):
                  'integrations/vscode/bridge/extension.cjs',
                  'integrations/vscode/bridge/host-launcher.cjs',
                  'integrations/vscode/bridge/tool-result.cjs',
-                 'integrations/vscode/bridge/acceptance-workspace.cjs',
-                 'integrations/vscode/bridge/README.md']:
+                 'integrations/vscode/bridge/evidence-preview.cjs',
+                 'integrations/vscode/bridge/README.md',
+                 *['backend/frag_api/' + name for name in sorted(sample_modules)]]:
         write(name, (ROOT / name).read_bytes())
     reader = tmp_path / 'synthetic-reader.zip'
     reader.write_bytes(b'synthetic reader fixture; no financial records')
@@ -65,25 +69,28 @@ def test_mit_metadata_and_package_notices(tmp_path):
     build(reader)
 
     with zipfile.ZipFile(out / f'frag-host-{state["VERSION"]}.zip') as host:
+        for name in sample_modules:
+            assert host.read('backend/frag_api/' + name) == (ROOT / 'backend/frag_api' / name).read_bytes()
         assert host.read('backend/LICENSE') == license_text
         assert host.read('resources/licenses/FRAG-harness-LICENSE.txt') == license_text
         assert host.read('resources/licenses/Finance-Core-LICENSE.txt') == (
             ROOT / 'integrations/finance-core-LICENSE.txt').read_bytes()
         assert host.read('resources/licenses/Dracula-LICENSE.txt') == (
             ROOT / 'integrations/dracula-LICENSE.txt').read_bytes()
-        assert 'Finance Core official reader 1.10.0: MIT' in host.read(
+        assert 'Finance Core official reader 1.12.0: MIT' in host.read(
             'resources/licenses/THIRD_PARTY_NOTICES.txt').decode()
         assert 'Dracula palette: MIT' in host.read(
             'resources/licenses/THIRD_PARTY_NOTICES.txt').decode()
-        assert host.read('resources/finance-core/finance-core-frag-plugin-v1.10.0.zip') == reader.read_bytes()
+        assert host.read('resources/finance-core/finance-core-frag-plugin-v1.12.0.zip') == reader.read_bytes()
         for name in ['react', 'react-dom', 'scheduler']:
             assert host.read(f'resources/licenses/{name}-LICENSE.txt') == (
                 root / f'node_modules/{name}/LICENSE').read_bytes()
         assert "'backend\\LICENSE'" in host.read('install-host.ps1').decode()
     with zipfile.ZipFile(out / f'frag-bridge-{state["VERSION"]}.vsix') as vsix:
         assert vsix.read('extension/LICENSE.txt') == license_text
-        assert vsix.read('extension/acceptance-workspace.cjs') == (
-            ROOT / 'integrations/vscode/bridge/acceptance-workspace.cjs').read_bytes()
+        assert 'extension/acceptance-workspace.cjs' not in vsix.namelist()
+        assert vsix.read('extension/evidence-preview.cjs') == (
+            ROOT / 'integrations/vscode/bridge/evidence-preview.cjs').read_bytes()
         manifest = ET.fromstring(vsix.read('extension.vsixmanifest'))
         ns = {'v': 'http://schemas.microsoft.com/developer/vsx-schema/2011'}
         asset = manifest.find(

@@ -2,11 +2,10 @@
   "schema_version": 2,
   "diagram_type": "workflow",
   "meta": {
-    "title": "FRAG 1.14.0 - Native evidence and isolated safety",
+    "title": "FRAG 1.15.0 - Native evidence handoff",
     "locale": "en",
     "animation": "none",
     "quality_profile": "showcase",
-    "subtitle": "Native reasoning, authorized evidence and FC-owned financial calculations.",
     "views": [
       {
         "id": "native",
@@ -17,22 +16,25 @@
           "permission",
           "read",
           "pack",
-          "continue",
-          "answer"
+          "review",
+          "handoff",
+          "continue"
         ],
         "note": "On-demand tool results continue native research, not a second FRAG chat."
       },
       {
         "id": "boundaries",
-        "label": "Source and report gates",
+        "label": "Source and delivery gates",
         "focus": [
           "settings",
           "read",
           "pack",
+          "review",
+          "handoff",
           "memory",
           "runs"
         ],
-        "note": "Exact FC month/window whitelist, atomic required evidence and human-reviewed background."
+        "note": "Approve sources and review exact text. FRAG rechecks revisions before committing the handoff."
       }
     ]
   },
@@ -56,8 +58,9 @@
     "permission",
     "read",
     "pack",
-    "continue",
-    "answer"
+    "review",
+    "handoff",
+    "continue"
   ],
   "nodes": [
     {
@@ -90,19 +93,10 @@
     {
       "id": "continue",
       "lane": "native",
-      "col": 4,
-      "type": "backend",
-      "label": "Continue Research",
-      "sublabel": "Native tool loop",
-      "width": 132
-    },
-    {
-      "id": "answer",
-      "lane": "native",
       "col": 5,
       "type": "frontend",
-      "label": "Final Answer",
-      "sublabel": "Native model inference",
+      "label": "Resume Agent",
+      "sublabel": "Research or answer",
       "width": 132
     },
     {
@@ -111,7 +105,7 @@
       "col": 2,
       "type": "backend",
       "label": "Scoped Evidence",
-      "sublabel": "Search / whole plan / FC",
+      "sublabel": "Local index or FC",
       "width": 132
     },
     {
@@ -120,16 +114,34 @@
       "col": 3,
       "type": "security",
       "label": "Context Pack",
-      "sublabel": "Required evidence stays whole",
+      "sublabel": "Redact and fit bytes",
+      "width": 132
+    },
+    {
+      "id": "review",
+      "lane": "evidence",
+      "col": 4,
+      "type": "security",
+      "label": "Human Review",
+      "sublabel": "Preview and fit tokens",
+      "width": 132
+    },
+    {
+      "id": "handoff",
+      "lane": "evidence",
+      "col": 5,
+      "type": "security",
+      "label": "Commit Handoff",
+      "sublabel": "Recheck scope and bytes",
       "width": 132
     },
     {
       "id": "runs",
-      "lane": "evidence",
-      "col": 4,
+      "lane": "human",
+      "col": 5,
       "type": "database",
       "label": "Tool Runs",
-      "sublabel": "Exact result + revisions",
+      "sublabel": "Final pack or safe status",
       "width": 132
     },
     {
@@ -170,13 +182,17 @@
     },
     {
       "from": "pack",
+      "to": "review"
+    },
+    {
+      "from": "review",
+      "to": "handoff"
+    },
+    {
+      "from": "handoff",
       "to": "continue",
       "role": "return",
       "label": "tool result"
-    },
-    {
-      "from": "continue",
-      "to": "answer"
     },
     {
       "from": "continue",
@@ -186,7 +202,7 @@
       "label": "more evidence"
     },
     {
-      "from": "pack",
+      "from": "handoff",
       "to": "runs",
       "variant": "dashed",
       "role": "branch"
@@ -210,23 +226,23 @@
       "title": "Native ownership",
       "items": [
         "No Send interception or composer replacement",
-        "No FRAG model stages, loop or checkpointer"
+        "No generic FRAG model loop or checkpointer"
       ]
     },
     {
       "dot": "emerald",
       "title": "Evidence boundary",
       "items": [
-        "16 KiB + native token budget; required reports are atomic",
-        "Plans, FC stocks, debt dates and coverage stay whole"
+        "Local files are indexed manually; financial reads use FC",
+        "16 KiB plus token fitting; required evidence stays whole"
       ]
     },
     {
       "dot": "amber",
-      "title": "Honest records",
+      "title": "Exact handoff",
       "items": [
-        "Completed Runs do not establish answer correctness",
-        "Synthetic receipts; production advice unavailable"
+        "Review before counting; review again if the result changes",
+        "Completed Runs do not prove native receipt or answer quality"
       ]
     }
   ]

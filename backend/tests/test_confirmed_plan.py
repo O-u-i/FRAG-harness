@@ -1,4 +1,5 @@
 """Slice B development cases at the existing private HTTP tool/management seam."""
+from conftest import approval
 from fastapi.testclient import TestClient
 import pytest
 import subprocess
@@ -19,7 +20,7 @@ def test_human_confirmed_plan_is_a_whole_required_document_not_a_read_window(tmp
         assert api.post('/api/manage/source-build', json={'sourceId': 'kb'}).status_code == 200
         def search():
             pack = api.post('/api/tools/frag_search', json={'query': 'tuition target'}).json()
-            assert api.post('/api/tools/complete', json={'runId': pack['runId']}).status_code == 200
+            assert api.post('/api/tools/complete', json=approval(pack)).status_code == 200
             return pack
         found = search()
         key = found['evidence'][0]['evidenceId']
@@ -51,7 +52,7 @@ def plan_case(tmp_path):
 
 def found_plan(api):
     pack = api.post('/api/tools/frag_search', json={'query': 'tuition target', 'topK': 10}).json()
-    assert api.post('/api/tools/complete', json={'runId': pack['runId']}).status_code == 200
+    assert api.post('/api/tools/complete', json=approval(pack)).status_code == 200
     return pack
 
 
@@ -80,7 +81,7 @@ def test_refreshing_changed_material_does_not_reconfirm_a_plan(plan_case):
     assert confirm(api, found_plan(api)).status_code == 200
     pending = read_plan(api, found_plan(api)).json()
     path.write_bytes(b'# Revised synthetic plan\nTuition target now has different constraints.\n')
-    assert api.post('/api/tools/complete', json={'runId': pending['runId']}).status_code == 409
+    assert api.post('/api/tools/complete', json=approval(pending)).status_code == 409
     assert api.post('/api/manage/source-build', json={'sourceId': 'kb'}).status_code == 200
     refreshed = found_plan(api)
     assert read_plan(api, refreshed).status_code == 403
@@ -142,7 +143,7 @@ def test_clearing_plan_authorization_preserves_files_and_completed_history(plan_
     api, path = plan_case
     assert confirm(api, found_plan(api)).status_code == 200
     pack = read_plan(api, found_plan(api)).json()
-    assert api.post('/api/tools/complete', json={'runId': pack['runId']}).status_code == 200
+    assert api.post('/api/tools/complete', json=approval(pack)).status_code == 200
     before = path.read_bytes()
     profile = api.post('/api/manage/overview', json={}).json()['sources'][0]
     profile['confirmedPlans'] = []
@@ -160,7 +161,7 @@ def test_disabled_plan_configuration_and_completed_runs_remain_readable_by_retai
     api, path = plan_case
     assert confirm(api, found_plan(api)).status_code == 200
     pack = read_plan(api, found_plan(api)).json()
-    assert api.post('/api/tools/complete', json={'runId': pack['runId']}).status_code == 200
+    assert api.post('/api/tools/complete', json=approval(pack)).status_code == 200
     profile = api.post('/api/manage/overview', json={}).json()['sources'][0]
     profile['confirmedPlans'] = []
     assert api.post('/api/manage/source-save', json=profile).status_code == 200

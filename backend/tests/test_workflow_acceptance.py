@@ -3,6 +3,7 @@
 No personal data, provider, native transcript or financial-domain implementation.
 These scenarios and expected decisions must not be changed to fit a candidate.
 """
+from conftest import approval
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from threading import Event
@@ -38,7 +39,7 @@ def acceptance_case(tmp_path):
     tools.repository.save_profile(SourceProfile(id="kb", root=str(source), approved=True))
     tools.index("kb").build()
     pack = tools.search(SearchInput(query="完整证据 evidence"))
-    tools.complete(CompleteInput(runId=pack["runId"]))
+    tools.complete(CompleteInput(**approval(pack)))
     run = tools.repository.get(pack["runId"])
     context = SyntheticContext(evidence=(EvidenceReference(runId=run.id, resultDigest=run.result_digest,
         requiredEvidenceIds=tuple(item["evidenceId"] for item in pack["evidence"])),),
@@ -176,4 +177,4 @@ def test_exact_release_is_synthetic_not_adoption_and_rollback_retains_evidence(a
     assert disabled.check_and_release(private, context, checker=lambda *_: checks, current_context=lambda: context).reason == "FEATURE_DISABLED"
     assert app.state.tools.repository.get(original.id) == original
     pack = app.state.tools.search(SearchInput(query="完整证据 evidence"))
-    assert app.state.tools.complete(CompleteInput(runId=pack["runId"]))["evidence"]
+    assert app.state.tools.complete(CompleteInput(**approval(pack)))["evidence"]

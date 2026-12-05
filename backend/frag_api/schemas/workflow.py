@@ -17,6 +17,7 @@ Reason = Literal[
     "DEADLINE_EXCEEDED", "TOKEN_LIMIT", "COST_LIMIT", "MODEL_MISMATCH",
     "USAGE_UNKNOWN", "USAGE_EXCEEDED_RESERVATION", "REQUESTS_PENDING",
     "REMEDIATION_EXHAUSTED", "REPEATED_FAILURE", "PERSISTENCE_FAILED", "STATE_CONFLICT",
+    "REVIEW_MISSING", "REVIEW_FORMAT_INVALID", "PLAN_SCOPE_INVALID",
 ]
 
 
@@ -64,7 +65,7 @@ class WorkflowReceipt(SafeModel):
     id: OpaqueId
     kind: Literal["recommendation_workflow"] = "recommendation_workflow"
     mode: Literal["synthetic"] = "synthetic"
-    rule_version: Literal["recommendation-synthetic-v1", "recommendation-complete-evidence-v1", "recommendation-complete-evidence-v2"] = Field(default="recommendation-synthetic-v1", alias="ruleVersion")
+    rule_version: Literal["recommendation-synthetic-v1", "recommendation-complete-evidence-v1", "recommendation-complete-evidence-v2", "recommendation-bounded-review-v1"] = Field(default="recommendation-synthetic-v1", alias="ruleVersion")
     revision: int = Field(ge=1, strict=True)
     created_at: str = Field(alias="createdAt", pattern=r"^\d{4}-\d{2}-\d{2}T[0-9:.]+\+00:00$")
     updated_at: str = Field(alias="updatedAt", pattern=r"^\d{4}-\d{2}-\d{2}T[0-9:.]+\+00:00$")

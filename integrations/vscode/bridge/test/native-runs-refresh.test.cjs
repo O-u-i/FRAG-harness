@@ -10,19 +10,20 @@ test('all native tools invalidate Runs after success, failure and cancellation; 
   if(mode==='cancel')cancellation.isCancellationRequested=true;
   return {runId:'synthetic-run'};
  }};
- const vscode={workspace:{isTrusted:true,workspaceFolders:[{uri:{scheme:'file',fsPath:'synthetic'}}],getConfiguration:()=>({get:()=> 'synthetic'})},env:{},
+ const vscode={workspace:{isTrusted:true,workspaceFolders:[{uri:{scheme:'file',fsPath:'synthetic'}}],getConfiguration:()=>({get:key=>key==='evidenceMaxTokens'?0:'synthetic'})},env:{},
   Uri:{file:path=>({fsPath:path})},ViewColumn:{Beside:2},
   lm:{registerTool:(name,tool)=>{tools.set(name,tool);return {dispose(){}};}},
   commands:{registerCommand:(name,fn)=>{commands.set(name,fn);return {dispose(){}};}},
   LanguageModelTextPart:class{constructor(value){this.value=value;}},LanguageModelToolResult:class{constructor(content){this.content=content;}},CancellationError:class extends Error{},
+  CancellationTokenSource:class{token={isCancellationRequested:false};cancel(){this.token.isCancellationRequested=true;}dispose(){}},
   window:{createWebviewPanel:()=>({webview:{cspSource:'synthetic',asWebviewUri:()=>({toString:()=> 'synthetic'}),onDidReceiveMessage(){},
    postMessage(message){messages.push(message);events.push('notification');if(notificationFailure==='throw')throw Error('closed');return notificationFailure==='reject'?Promise.reject(Error('closed')):Promise.resolve(true);}},
    onDidDispose(fn){disposePanel=fn;},reveal(){}})}};
  const module={exports:{}};
- vm.runInNewContext(readFileSync(join(__dirname,'../extension.cjs'),'utf8'),{module,process,URL,AbortController,
+ vm.runInNewContext(readFileSync(join(__dirname,'../extension.cjs'),'utf8'),{module,process,URL,AbortController,setTimeout,clearTimeout,
   require(name){if(name==='vscode')return vscode;if(name==='./host-launcher.cjs')return {launchHost:async()=>owned};
-   if(name==='./tool-result.cjs')return {canonical:JSON.stringify,fitPack:async()=>{if(mode==='failure')throw Error('TOKEN_BUDGET');return {omitted:[],tokens:1};}};
-   if(name==='./acceptance-workspace.cjs')return require('../acceptance-workspace.cjs');
+   if(name==='./tool-result.cjs')return {...require('../tool-result.cjs'),fitPack:async()=>{if(mode==='failure')throw Error('TOKEN_BUDGET');return {omitted:[],tokens:null};}};
+   if(name==='./evidence-preview.cjs')return {preview:async()=>true};
    if(name==='node:fs')return {readFileSync:()=>'<head></head>'};return require(name);}});
  module.exports.activate({subscriptions:[],globalStorageUri:{fsPath:'synthetic'}});
  await commands.get('frag.runs')();messages.length=0;events.length=0;

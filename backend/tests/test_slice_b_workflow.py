@@ -1,9 +1,10 @@
 """Complete-evidence synthetic policy; no actual financial advice or provider."""
+from conftest import approval
 import json
 import pytest
 
 from test_recommendation_workflow import workflow_fixture, assert_isolated, PASSED
-from test_required_evidence import tools as fc_tools
+from test_required_evidence import tools as fc_tools, approve_fc
 
 from frag_api.services.recommendation_workflow import SyntheticRecommendationWorkflow
 from frag_api.schemas.native import PlanConfirmationInput, SearchInput, ReadInput, CompleteInput, SourceProfile, FcInput
@@ -16,9 +17,9 @@ def complete_plan_context(case):
     reference = context.evidence[0]
     tools.confirm_plan(PlanConfirmationInput(runId=reference.run_id, evidenceId=reference.required_evidence_ids[0], confirmed=True))
     found = tools.search(SearchInput(query='apples'))
-    tools.complete(CompleteInput(runId=found['runId']))
+    tools.complete(CompleteInput(**approval(found)))
     pack = tools.read(ReadInput(searchRunId=found['runId'], evidenceIds=[found['evidence'][0]['evidenceId']], requireCompletePlan=True))
-    tools.complete(CompleteInput(runId=pack['runId']))
+    tools.complete(CompleteInput(**approval(pack)))
     run = tools.repository.get(pack['runId'])
     plan = EvidenceReference(runId=run.id, resultDigest=run.result_digest, requiredEvidenceIds=tuple(pack['requiredEvidenceIds']))
     return context.model_copy(update={'evidence': (plan,), 'plan_evidence': plan, 'plan_revision': pack['evidence'][0]['planRevision']})
@@ -31,9 +32,9 @@ def synthetic_economic_context(case):
     tools = app.state.tools
     tools.index('kb').build()
     found = tools.search(SearchInput(query='stockscenario'))
-    tools.complete(CompleteInput(runId=found['runId']))
+    tools.complete(CompleteInput(**approval(found)))
     pack = tools.read(ReadInput(searchRunId=found['runId'], evidenceIds=[found['evidence'][0]['evidenceId']]))
-    tools.complete(CompleteInput(runId=pack['runId']))
+    tools.complete(CompleteInput(**approval(pack)))
     run = tools.repository.get(pack['runId'])
     economic = EvidenceReference(runId=run.id, resultDigest=run.result_digest, requiredEvidenceIds=(pack['evidence'][0]['evidenceId'],))
     return context.model_copy(update={'evidence': (*context.evidence, economic), 'economic_evidence': economic, 'missing_economic_facts': ()})
@@ -43,7 +44,6 @@ def fc_economic_context(case, fc_case, missing=()):
     context = complete_plan_context(case)
     tools = case[0].state.tools
     tools.fc = fc_case[0].fc
-    tools.repository.save_profile(SourceProfile(id='finance-core', kind='fc', approved=True))
     record_id = 'economic-evidence:2026-08-31:2026-09-30'
     report = {'schemaVersion': 1, 'calculationVersion': 'economic-evidence-v1', 'asOf': '2026-08-31', 'through': '2026-09-30',
         'revision': 'e' * 64, 'balanceBasis': 'gross-registered-accounts',
@@ -51,8 +51,9 @@ def fc_economic_context(case, fc_case, missing=()):
             'datedObligations': 'dated_obligations' not in missing, 'externalCompleteness': 'unknown',
             'currenciesCombined': False, 'personalAvailabilityAssessed': False}, 'missingFacts': list(missing)}
     fc_case[1][record_id] = {'text': 'Deterministic economic evidence. Synthetic official-reader boundary.\n' + json.dumps(report), 'revision': report['revision']}
+    approve_fc(tools, fc_case[1])
     pack = tools.fc_read(FcInput(operation='read', workspaceId='sandbox', recordIds=[record_id]))
-    tools.complete(CompleteInput(runId=pack['runId']))
+    tools.complete(CompleteInput(**approval(pack)))
     run = tools.repository.get(pack['runId'])
     economic = EvidenceReference(runId=run.id, resultDigest=run.result_digest, requiredEvidenceIds=tuple(pack['requiredEvidenceIds']))
     return context.model_copy(update={'evidence': (*context.evidence, economic), 'economic_evidence': economic, 'missing_economic_facts': ()})
@@ -123,9 +124,9 @@ def test_whole_monthly_flows_cannot_attest_stocks_or_dated_obligations(workflow_
     context = complete_plan_context(workflow_fixture)
     tools = app.state.tools
     tools.fc = fc_tools[0].fc  # Synthetic external FC boundary, no financial runtime import.
-    tools.repository.save_profile(SourceProfile(id='finance-core', kind='fc', approved=True))
+    approve_fc(tools, fc_tools[1])
     pack = tools.fc_read(FcInput(operation='read', workspaceId='sandbox', recordIds=['monthly-review:2025-03']))
-    tools.complete(CompleteInput(runId=pack['runId']))
+    tools.complete(CompleteInput(**approval(pack)))
     run = tools.repository.get(pack['runId'])
     economic = EvidenceReference(runId=run.id, resultDigest=run.result_digest, requiredEvidenceIds=tuple(pack['requiredEvidenceIds']))
     context = context.model_copy(update={'evidence': (*context.evidence, economic), 'economic_evidence': economic, 'missing_economic_facts': ()})
