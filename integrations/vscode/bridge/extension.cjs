@@ -53,7 +53,7 @@ function activate(context) {
     const config = vscode.workspace.getConfiguration('frag');
     const configured = config.get('privateStateRoot');
     return {
-      installation: config.get('hostInstallation') || join(process.env.LOCALAPPDATA, 'FRAG', 'host', '1.15.0'),
+      installation: config.get('hostInstallation') || join(process.env.LOCALAPPDATA, 'FRAG', 'host', '1.16.0'),
       storage: configured || context.globalStorageUri.fsPath,
       storageSource: configured ? 'frag.privateStateRoot' : 'VS Code globalStorageUri',
     };
@@ -199,7 +199,7 @@ function activate(context) {
   async function open(page, sourceId = '', fcCatalog) {
     const owned = await start();
     if (!panel) {
-      panel = vscode.window.createWebviewPanel('frag.management', 'FRAG · 1.15.0', vscode.ViewColumn.Beside, {
+      panel = vscode.window.createWebviewPanel('frag.management', 'FRAG · 1.16.0', vscode.ViewColumn.Beside, {
         enableScripts: true, localResourceRoots: [vscode.Uri.file(join(owned.installation, 'resources', 'dist'))],
       });
       const webview = panel.webview, nonce = randomBytes(16).toString('hex');

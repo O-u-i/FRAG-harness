@@ -5,12 +5,13 @@ import { MemoryPanel, type Memory } from './memory';
 import { FinanceCoreFields, draftFcSelection, validateFcSelection, type FcCatalog, type FcSelection } from './finance-core';
 import { RunSummary, RunDetails, formatLocalTime, type Run } from './runs';
 import { WorkflowReceipts, type WorkflowReceipt } from './workflows';
-import { request, viewState } from './client';
+import { codexReview, request, viewState } from './client';
 import { Help } from './help';
 import { Icon } from './icons';
 import { defaultPreferences, normalizePreferences, type Preferences } from './preferences';
 import { LocationsPanel } from './locations';
 import { OperationResult } from './operation-result';
+import { ReviewPanel } from './review';
 
 type Source = {id:string;kind:'local'|'fc';root:string|null;excludedPaths:string[];includedPaths?:string[]|null;enabled:boolean;approved:true;revision:number;selectedMemory:{memoryId:string;version:number}[];confirmedPlans?:{relativePath:string;revision:string}[];fcSelection?:FcSelection|null};
 type Overview = {version:string;sources:Source[];runs:Run[];memory:Memory[];fcState:string;workflowReceipts:WorkflowReceipt[]};
@@ -92,14 +93,15 @@ function App() {
   const sourceDirty=JSON.stringify(source)!==JSON.stringify(data?.sources.find(value=>value.id===source.id));
   const filteredRuns=data?.runs.filter(run=>(runStatus==='all'||run.status===runStatus) && [run.id,run.tool,run.sourceId??''].some(text=>text.toLowerCase().includes(runQuery.toLowerCase())))??[];
   return <main className="app-shell">
-    <header className="app-header"><div className="brand"><span className="brand-mark" aria-hidden="true">f</span><div><h1>FRAG <span>1.15.0</span></h1><p className="muted">Local evidence, on your terms</p></div></div>
+    <header className="app-header"><div className="brand"><span className="brand-mark" aria-hidden="true">f</span><div><h1>FRAG <span>1.16.0</span></h1><p className="muted">Local evidence, on your terms</p></div></div>
       <div className="toolbar header-actions">
         <button className="icon-button" title="Toggle dark / light theme" aria-label="Toggle dark / light theme" onClick={()=>changePreference('theme',(preferences.theme==='living'||preferences.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches)?'dracula':'living')}><Icon name={preferences.theme==='living'?'moon':'sun'}/></button>
         <button className="icon-button" aria-label="Appearance and preferences" title="Appearance and preferences" aria-expanded={appearance} aria-controls="appearance-panel" onClick={()=>setAppearance(!appearance)}><Icon name="sliders"/></button>
         <button className="icon-button" disabled={busy} title="Refresh" aria-label="Refresh" onClick={()=>void perform('overview',{})}><Icon name="refresh"/></button>
       </div>
     </header>
-    <div className="navigation-bar"><nav aria-label="Management pages">{(['settings','runs','memory'] as Page[]).map(item=><button key={item} aria-current={page===item?'page':undefined} onClick={()=>showPage(item)}><Icon name={item}/>{item[0].toUpperCase()+item.slice(1)}{item==='runs'&&data&&<span className="nav-count">{data.runs.length}</span>}</button>)}</nav><span className="boundary-label">Read only<Help label="Native Agent ownership" text="FRAG returns authorized evidence. The native VS Code Local Agent owns chat, model requests and final answers. Production recommendations are unavailable; FRAG does not filter native chat."/></span></div>
+    <div className="navigation-bar"><nav aria-label="Management pages">{(['settings','runs','memory'] as Page[]).map(item=><button key={item} aria-current={page===item?'page':undefined} onClick={()=>showPage(item)}><Icon name={item}/>{item[0].toUpperCase()+item.slice(1)}{item==='runs'&&data&&<span className="nav-count">{data.runs.length}</span>}</button>)}</nav><span className="boundary-label">Read only<Help label="Native Agent ownership" text={`FRAG returns authorized evidence. ${codexReview?'Codex':'The native VS Code Local Agent'} owns chat, model requests and final answers. FRAG does not filter native chat.`}/></span></div>
+    {codexReview&&<ReviewPanel onRunsChanged={()=>{void refresh().catch(e=>setError(e.message));}}/>}
     {appearance&&<section id="appearance-panel" className="panel preferences-panel" aria-label="Appearance and preferences"><div className="section-heading"><h2>Make it yours</h2><button className="text-button" onClick={()=>savePreferences(defaultPreferences)}>Reset appearance</button></div><div className="field-grid">
       <label>Theme<select value={preferences.theme} onChange={e=>changePreference('theme',e.target.value as Preferences['theme'])}><option value="system">Follow system</option><option value="dracula">Dracula dark</option><option value="living">Living light</option></select></label>
       <label>Density<select value={preferences.density} onChange={e=>changePreference('density',e.target.value as Preferences['density'])}><option value="compact">Compact</option><option value="comfortable">Comfortable</option></select></label>
@@ -113,7 +115,7 @@ function App() {
       <LocationsPanel/>
       <div className="settings-grid"><aside className="source-sidebar" aria-label="Configured sources">
         <button className="add-source" disabled={busy} onClick={()=>chooseSource({...blank,id:'',selectedMemory:[]})}>+ Local source</button>
-        <button className={'source-button '+(source.kind==='fc'?'selected':'')} disabled={busy} onClick={()=>chooseSource(data?.sources.find(item=>item.id==='finance-core')||blankFC)}><span>Finance Core</span><small>{data?.fcState||'Optional connection'}</small></button>
+        {(!codexReview || data?.fcState!=='not_installed_or_disabled')&&<button className={'source-button '+(source.kind==='fc'?'selected':'')} disabled={busy} onClick={()=>chooseSource(data?.sources.find(item=>item.id==='finance-core')||blankFC)}><span>Finance Core</span><small>{data?.fcState||'Optional connection'}</small></button>}
         {data?.sources.filter(value=>value.kind==='local').map(value=><button className={'source-button '+(source.id===value.id?'selected':'')} key={value.id} disabled={busy} onClick={()=>chooseSource(value)}><span>{value.id}<i className={'state-dot '+(value.enabled?'enabled':'')} aria-label={value.enabled?'enabled':'disabled'}/></span><small>Revision {value.revision}</small></button>)}
         {!data?.sources.some(value=>value.kind==='local')&&<p className="muted sidebar-hint">Add a folder, approve it, then build an index.</p>}
       </aside><section className="panel source-editor" aria-label="Source authorization"><div className="section-heading"><h3>{source.kind==='fc'?'Finance Core':source.id||'New local source'}</h3><span className="pill">{source.revision?'r'+source.revision:'Not saved'}</span></div>

@@ -4,17 +4,30 @@ import os
 from pathlib import Path
 import uvicorn
 
-def checked_paths(workspace, state, installation):
+def no_links(path: Path):
+    if not path.is_absolute() or path.anchor.startswith("\\\\") or ".." in path.parts:
+        raise ValueError("Choose a local absolute path.")
+    for current in (path, *path.parents):
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            continue
+        if current.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError("Host paths cannot contain links or reparse points.")
+
+
+def separate(a, b):
+    return not (a.is_relative_to(b) or b.is_relative_to(a))
+
+
+def checked_paths(workspace, state, installation, *, create=True):
     for path in (workspace, state, installation):
-        current = path.absolute()
-        while current != current.parent:
-            if current.is_symlink() or getattr(current.lstat() if current.exists() else None, "st_file_attributes", 0) & 0x400:
-                raise ValueError("Host directories cannot contain links or reparse points.")
-            current = current.parent
+        no_links(path)
     root, data, program = workspace.resolve(strict=True), state.resolve(), installation.resolve(strict=True)
-    if not root.is_dir() or any(a == b or a.is_relative_to(b) or b.is_relative_to(a) for a,b in ((data,root),(data,program),(root,program))):
+    if not root.is_dir() or not program.is_dir() or not all(separate(a,b) for a,b in ((data,root),(data,program),(root,program))):
         raise ValueError("Installation, project and state must be separate directories.")
-    data.mkdir(parents=True, exist_ok=True)
+    if create:
+        data.mkdir(parents=True, exist_ok=True)
     return root, data
 
 def main():

@@ -1,6 +1,6 @@
-# Finance Core reader · FRAG 1.15.0
+# Finance Core reader · FRAG 1.16.0
 
-FRAG 1.15.0 consumes the existing Finance Core **3.13.0 / API 3.12.0**
+FRAG 1.16.0 consumes the existing Finance Core **3.13.0 / API 3.12.0**
 read contract through the official **reader 1.12.0 / protocol 2**. Finance
 Core was not changed by this integration. The Host bundles the exact reader
 and prepares it without granting access. FRAG also works without Finance Core.
@@ -73,7 +73,7 @@ completeness.
 
 ## Integrity and rollback
 
-Reader 1.12.0 requires minimum Host 1.13.4; use the matching 1.15.0 pair for
+Reader 1.12.0 requires minimum Host 1.13.4; use the matching 1.16.0 pair for
 this workflow. The archive SHA-256 is
 `44beb0b0de95cc5fad3d5598bde29c3434295c8b95912116ca1b8671712c3886`.
 The installed three-file digest is

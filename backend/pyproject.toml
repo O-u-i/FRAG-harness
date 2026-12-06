@@ -1,7 +1,7 @@
 [project]
 name = "frag-harness-backend"
-version = "1.15.0"
-description = "Native VS Code read-only evidence tools"
+version = "1.16.0"
+description = "Read-only evidence tools for Codex and VS Code"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
@@ -16,6 +16,9 @@ dependencies = [
   "python-dotenv>=1,<2",
   "uvicorn>=0.35,<1",
 ]
+
+[project.optional-dependencies]
+codex = ["mcp==1.30.0"]
 
 [dependency-groups]
 dev = [

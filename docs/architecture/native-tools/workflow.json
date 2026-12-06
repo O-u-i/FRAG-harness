@@ -2,7 +2,7 @@
   "schema_version": 2,
   "diagram_type": "workflow",
   "meta": {
-    "title": "FRAG 1.15.0 - Native evidence handoff",
+    "title": "FRAG 1.16.0 - Native evidence handoff",
     "locale": "en",
     "animation": "none",
     "quality_profile": "showcase",
@@ -41,7 +41,7 @@
   "lanes": [
     {
       "id": "native",
-      "label": "VS Code Local Agent \u00b7 model and chat ownership"
+      "label": "Codex / VS Code \u00b7 model and chat ownership"
     },
     {
       "id": "evidence",
@@ -77,7 +77,7 @@
       "lane": "native",
       "col": 1,
       "type": "backend",
-      "label": "Local Agent",
+      "label": "Native Agent",
       "sublabel": "Choose tools on demand",
       "width": 132
     },
@@ -87,7 +87,7 @@
       "col": 2,
       "type": "security",
       "label": "Tool Permission",
-      "sublabel": "VS Code policy",
+      "sublabel": "Host tool policy",
       "width": 132
     },
     {
@@ -123,7 +123,7 @@
       "col": 4,
       "type": "security",
       "label": "Human Review",
-      "sublabel": "Preview and fit tokens",
+      "sublabel": "Approve exact JSON",
       "width": 132
     },
     {
@@ -234,14 +234,14 @@
       "title": "Evidence boundary",
       "items": [
         "Local files are indexed manually; financial reads use FC",
-        "16 KiB plus token fitting; required evidence stays whole"
+        "16 KiB of redacted JSON; required evidence stays whole"
       ]
     },
     {
       "dot": "amber",
       "title": "Exact handoff",
       "items": [
-        "Review before counting; review again if the result changes",
+        "Codex stdio waits for approval in FRAG Review; VS Code keeps native token fitting",
         "Completed Runs do not prove native receipt or answer quality"
       ]
     }

@@ -1,8 +1,10 @@
-# FRAG-harness 1.15.0
+# FRAG-harness 1.16.0
 
-A **local evidence harness for the native VS Code Agent**: read-only tools for
+A **local evidence harness for Codex and VS Code**: read-only tools for
 authorized sources, bounded evidence packs, tool Runs and human-reviewed Memory.
-VS Code owns chat and models; FRAG is not a separate chat app or agent runtime.
+The native host owns chat and models; FRAG is not a separate chat app or agent
+runtime. The Windows Codex integration is an acceptance candidate; the
+existing VS Code host is retained until explicit cutover.
 
 [![Original code: MIT](https://img.shields.io/badge/original_code-MIT-blue.svg)](LICENSE)
 [![GitHub repository](https://img.shields.io/badge/GitHub-FRAG--harness-181717?logo=github)](https://github.com/O-u-i/FRAG-harness)
@@ -22,18 +24,29 @@ does not create a synthetic workspace, write to Finance Core or run investment r
 
 | Layer | Technology |
 | --- | --- |
-| Desktop integration | VS Code Language Model Tools, Node.js extension |
-| Management Webview | React 19, TypeScript, Vite |
+| Desktop integration | Project-scoped Codex MCP `stdio`; retained VS Code Language Model Tools |
+| Management | React 19, TypeScript, Vite; FRAG Review (Windows WebView2) or VS Code Webview |
 | Local backend | Python 3.12, FastAPI, SQLite FTS5 |
 | Optional finance | Finance Core 3.13.0, API 3.12.0, exact-pinned official reader 1.12.0 (protocol 2) |
 
-**Requirements:** Windows, VS Code 1.140+, PowerShell 7 (`pwsh`), `uv`, Python 3.12 and a tool-capable native model. Use one trusted local folder in your usual VS Code instance/profile.
+## Windows Codex acceptance candidate
+
+See [dedicated project setup, acceptance and rollback](integrations/codex/README.md).
+Use the local plugin with the matching Host in a dedicated trusted project;
+do not activate it globally. Review approvals in the separate FRAG window.
+Codex starts with empty isolated state and does not import VS Code data.
+Do not attach real sources or retire VS Code until the desktop isolation,
+whole-payload and real-source acceptance gates pass.
 
 ## First install
 
+The following instructions are for the retained **VS Code** integration.
+Requirements: Windows, VS Code 1.140+, Git, PowerShell 7 (`pwsh`), `uv`,
+Python 3.12 and a tool-capable native model.
+
 **Use a matching build:** [build the current source](#development), or use
-`frag-host-1.15.0.zip`, `frag-bridge-1.15.0.vsix` and `receipt-1.15.0.json`
-from the same build's local `packages/v1.15.0/` directory. These files are not
+`frag-host-1.16.0.zip`, `frag-bridge-1.16.0.vsix` and `receipt-1.16.0.json`
+from the same build's local `packages/v1.16.0/` directory. These files are not
 included in a source checkout. A package is not proof of installation or
 human acceptance.
 
@@ -42,13 +55,13 @@ human acceptance.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.15.0.zip'
-$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.15.0'
+$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.16.0.zip'
+$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.16.0'
 Expand-Archive -LiteralPath $Zip -DestinationPath $Bundle
 pwsh -NoProfile -File (Join-Path $Bundle 'install-host.ps1')
 ```
 
-The installer creates `%LOCALAPPDATA%/FRAG/host/1.15.0` and initializes locked Python dependencies. It refuses existing targets: retain failed installations for inspection and choose a new extraction folder if needed. Use the extracted bundle's installer, not the source checkout's copy.
+The installer creates `%LOCALAPPDATA%/FRAG/host/1.16.0` and initializes locked Python dependencies. It refuses existing targets: retain failed installations for inspection and choose a new extraction folder if needed. Use the extracted bundle's installer, not the source checkout's copy.
 
 3. In the **main VS Code window**, open your project. Run **Extensions: Install from VSIX**, select the matching VSIX, then **Developer: Reload Window**. Leave `frag.hostInstallation` empty for the default Host; an explicit old path overrides it.
 4. Select **Local → Agent → your model**. Test ordinary chat with FRAG tools disabled first. Keep credentials in VS Code's native secure settings.
@@ -164,11 +177,12 @@ Keep the **same project, VS Code instance and profile**.
 ## Repository structure
 
 ```text
-backend/                 Python evidence API, index, Runs and tests
-src/management/          Settings, Runs and Memory Webview
+backend/                 Python evidence API, Codex adapter, index, Runs and tests
+src/management/          Settings, Runs, Memory and evidence review
+integrations/codex/      Local plugin and native Windows review window
 integrations/vscode/     Extension, Host installer and setup guide
 scripts/                 Build, packaging and safety checks
-packages/v1.15.0/        Matching Host, VSIX and checksum receipt
+packages/v1.16.0/        Matching Host, local Codex plugin, rollback VSIX and checksums
 docs/                    Evidence contracts and architecture
 ```
 
@@ -207,7 +221,7 @@ download/extract the source and start from its repository root):
 git clone https://github.com/O-u-i/FRAG-harness.git
 Set-Location FRAG-harness
 npm.cmd ci --cache .tmp/npm-cache
-uv sync --frozen --project backend --cache-dir .tmp/uv-cache
+uv sync --frozen --extra codex --project backend --cache-dir .tmp/uv-cache
 npm.cmd test
 npm.cmd run test:bridge
 npm.cmd run test:security
@@ -215,17 +229,24 @@ npm.cmd run test:python
 npm.cmd run build
 ```
 
-To build a matching Host/VSIX pair, obtain the exact official reader archive
-named below; the packager verifies its pinned hash. Run this after the build:
+To build matching artifacts, obtain the exact FC reader archive and the
+[reviewed WebView2 SDK](docs/codex-dependency-review.md). The builders verify
+the pinned archives. Use the Windows .NET Framework x64 compiler:
 
 ```powershell
 $Reader = Read-Host 'Path to the exact official finance-core-frag-plugin-v1.12.0.zip'
-uv run --offline --no-sync --project backend --cache-dir .tmp/uv-cache python -X utf8 scripts/package-agents.py --fc-archive "$Reader"
+$Sdk = Read-Host 'Path to Microsoft.Web.WebView2.1.0.4370.26.nupkg'
+$Run = & ./scripts/maintain-tmp.ps1 -NewRun codex-review-build -Disposable
+try {
+  python -X utf8 scripts/build-codex-review.py --sdk "$Sdk" --output "$Run/review"
+  if ($LASTEXITCODE -ne 0) { throw 'Review Window build failed.' }
+  python -X utf8 scripts/package-agents.py --fc-archive "$Reader" --codex-review "$Run/review"
+} finally { & ./scripts/maintain-tmp.ps1 -CloseRun $Run }
 ```
 
-The default output is `packages/v1.15.0/`; use `--output-dir .tmp/packages/v1.15.0`
-for ignored staging when you need to preserve an existing pair. Use the ZIP,
-VSIX and receipt from the same output for
+The default output is `packages/v1.16.0/`; use `--output-dir .tmp/packages/v1.16.0`
+for ignored staging when you need to preserve an existing build. Use only
+matching archives and checksums for
 [installation](#first-install). Use synthetic fixtures and follow
 [temporary-workspace rules](docs/tmp-workspace.md). Building does not install,
 publish or establish live acceptance.
@@ -241,8 +262,8 @@ publish or establish live acceptance.
 
 ```mermaid
 flowchart LR
-  chat[Native Chat] --> agent[Local Agent]
-  agent --> permission[VS Code tool policy]
+  chat[Native Chat] --> agent[Native Agent]
+  agent --> permission[Host tool policy]
   permission --> read[Scoped evidence: FTS5 or FC]
   read --> pack[Deterministic Context pack]
   pack --> review[Human reviews exact payload]

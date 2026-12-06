@@ -1,4 +1,8 @@
-# Management UI · FRAG 1.15.0
+# Management UI · FRAG 1.16.0
+
+The Codex candidate opens the same tabs in the separate [FRAG Review window](../integrations/codex/README.md).
+Its evidence queue approves only the original in-flight call. It uses byte
+limits without token fitting and imports the private FC file via a native picker.
 
 **FRAG: Open Settings**, **FRAG: Open Runs** and **FRAG: Open Memory** open the
 extension Webview in the main VS Code window. Native Chat owns the model and

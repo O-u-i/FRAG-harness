@@ -5,7 +5,7 @@ vi.mock('react',async original=>({...await original<typeof import('react')>(),
   useState:(initial:unknown)=>{const i=hooks.cursor++;if(!(i in hooks.states))hooks.states[i]=initial;return [hooks.states[i],(value:unknown)=>{hooks.states[i]=typeof value==='function'?value(hooks.states[i]):value;}];},
   useEffect:(effect:()=>void|(()=>void),deps:unknown[])=>{const i=hooks.cursor++,previous=hooks.effects[i];if(!previous||deps.some((value,j)=>value!==previous.deps[j])){previous?.cleanup?.();hooks.effects[i]={deps,cleanup:effect()||undefined};}},
 }));
-vi.mock('./client',()=>({request:vi.fn()}));
+vi.mock('./client',()=>({request:vi.fn(),codexReview:false}));
 import {request} from './client';
 import {LocationsPanel} from './locations';
 type Node=ReactElement<Record<string,any>>;

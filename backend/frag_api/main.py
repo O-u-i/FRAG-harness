@@ -1,4 +1,4 @@
-"""Private loopback API for the extension; not a standalone browser application."""
+"""Private evidence and management API; never exposed to a browser."""
 from asyncio import get_running_loop
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -21,7 +21,7 @@ from frag_api.services.context_source_service import ContextSourceError
 from frag_api.services.evidence_tools import EvidenceTools, PREVIEW_SECONDS
 from frag_api.services.runtime_policy import redact_value
 
-VERSION = "1.15.0"
+VERSION = "1.16.0"
 ERROR_CODES = {
     errors.PolicyRejectedError: (403, "POLICY_REJECTED"),
     errors.RuntimeConflictError: (409, "REVISION_CONFLICT"),
@@ -39,16 +39,17 @@ def error_reply(error):
     status, code = ERROR_CODES.get(type(error), (500, "LOCAL_OPERATION_FAILED"))
     return JSONResponse({"error": {"code": code}}, status_code=status)
 
-def create_app(state: Path, secret: str, *, installation: Path | None = None):
+def create_app(state: Path, secret: str, *, installation: Path | None = None, check_source_root=None,
+        allow_finance_core=True):
     if len(secret) < 32:
         raise ValueError("An ephemeral extension token is required.")
     store = ToolStore(state / "runtime.sqlite3")
     try:
-        if installation is not None:
+        if installation is not None and allow_finance_core:
             # Obtain the project's sole-owner lease before changing reader files.
             ensure_bundled_reader(installation, state)
-        fc = configured_reader(state)
-        fc_state = ('connected' if fc else 'connection_required') if _checked_package(state / 'plugins', 'finance-core') else 'not_installed_or_disabled'
+        fc = configured_reader(state) if allow_finance_core else None
+        fc_state = ('connected' if fc else 'connection_required') if allow_finance_core and _checked_package(state / 'plugins', 'finance-core') else 'not_installed_or_disabled'
     except (errors.PluginValidationError, OSError, ValueError):
         fc, fc_state = None, "connection_required"
     tools = EvidenceTools(store, state / "rag/native", fc)
@@ -184,6 +185,8 @@ def create_app(state: Path, secret: str, *, installation: Path | None = None):
             if profile.kind == "local":
                 if connection is not None:
                     raise errors.PolicyRejectedError()
+                if check_source_root is not None:
+                    check_source_root(Path(profile.root))
                 from frag_api.services.source_index import SourceIndex
                 SourceIndex(profile, tools.index_root)
             elif profile.enabled:

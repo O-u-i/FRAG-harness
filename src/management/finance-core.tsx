@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Help } from './help';
+import { codexReview } from './client';
 
 export type FcSelection = {workspaceId:string;recordIds:string[]};
 export type FcCatalog = {schemaVersion:1;workspace:{id:string;label:string;kind:'personal'|'sandbox'};
@@ -67,9 +68,9 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
   }
   return <section className="fc-connection" aria-label="Finance Core connection">
     <details className="fc-setup" open={!catalog}>
-      <summary>Connection setup<Help label="Private connection" text="The matching Host installs the pinned reader 1.12.0 / FC API 3.12.0. Import the complete FC configuration from the clipboard or a local file. The token stays out of this page and Chat. A failed import preserves the previous connection."/></summary>
+      <summary>Connection setup<Help label="Private connection" text={`The matching Host installs the pinned reader 1.12.0 / FC API 3.12.0. Import the complete FC configuration from ${codexReview?'a local file':'the clipboard or a local file'}. The token stays out of this page and Chat. A failed import preserves the previous connection.`}/></summary>
       <ol className="connect-steps">
-        <li>In FC: <strong>Settings → Connect FRAG → Copy FRAG configuration</strong>.</li>
+        <li>In FC: <strong>Settings → Connect FRAG</strong>. {codexReview?'Choose an existing private configuration file in the native file dialog. Never paste it in Codex.':'Copy FRAG configuration.'}</li>
         <li><button type="button" disabled={busy} onClick={()=>void perform('fc-connection-open',{})}>Import connection…</button> Then select and save the FRAG scope.</li>
         <li><button type="button" disabled={busy} onClick={()=>void perform('fc-connection-check',{})}>Check saved connection</button></li>
       </ol>

@@ -1,4 +1,7 @@
-# Verify FRAG 1.15.0
+# Verify FRAG 1.16.0
+
+For Windows Codex, use the dedicated [desktop gate and cutover checklist](../integrations/codex/README.md#windows-desktop-gate).
+The steps below apply to the retained VS Code integration.
 
 Verify the matching Host and VSIX against the checksum receipt first.
 Installation/load, native tool invocation, continuation, and human acceptance

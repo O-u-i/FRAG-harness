@@ -9,6 +9,8 @@ const checks={
  'source contract':read('backend/frag_api/schemas/governance.py').includes(`HOST_VERSION = "${version}"`),
  'Webview title':read('index.html').includes(`<title>FRAG ${version}</title>`)&&read('src/management/main.tsx').includes(`<span>${version}</span>`),
  'VSIX manifest':JSON.parse(read('integrations/vscode/bridge/package.json')).version===version,
+ 'Codex plugin manifest':JSON.parse(read('integrations/codex/plugin/frag-evidence.json')).version===version,
+ 'Codex setup':read('integrations/codex/README.md').startsWith(`# FRAG for Windows Codex ${version}`),
  'launcher':read('integrations/vscode/bridge/host-launcher.cjs').includes(`VERSION = '${version}'`),
  'installer':read('integrations/vscode/install-host.ps1').includes(`FRAG\u005c\u005chost\u005c\u005c${version}`)||read('integrations/vscode/install-host.ps1').includes(`FRAG\\host\\${version}`),
  'README':read('README.md').startsWith(`# FRAG-harness ${version}`),

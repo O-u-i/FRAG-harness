@@ -1,6 +1,6 @@
 # Evidence and recommendation boundaries
 
-FRAG 1.15.0 reads facts from authorized sources. It does not run a
+FRAG 1.16.0 reads facts from authorized sources. It does not run a
 financial or life recommendation workflow, change a plan, issue an order
 or execute a transfer. The former bounded-review implementation is retired.
 The native Local Agent owns its own output; FRAG does not filter native Chat
