@@ -202,6 +202,7 @@ function activate(context) {
       panel = vscode.window.createWebviewPanel('frag.management', 'FRAG · 1.16.0', vscode.ViewColumn.Beside, {
         enableScripts: true, localResourceRoots: [vscode.Uri.file(join(owned.installation, 'resources', 'dist'))],
       });
+      panel.iconPath = vscode.Uri.file(join(__dirname, 'frag-mark.png'));
       const webview = panel.webview, nonce = randomBytes(16).toString('hex');
       const base = webview.asWebviewUri(vscode.Uri.file(join(owned.installation,'resources','dist'))).toString();
       const html = readFileSync(join(owned.installation,'resources','dist','index.html'), 'utf8');

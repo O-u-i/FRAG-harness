@@ -1,6 +1,7 @@
 {
   "name": "frag-bridge",
   "displayName": "FRAG Evidence Tools",
+  "icon": "frag-mark.png",
   "description": "Scoped read-only evidence and reviewed Memory for the native VS Code Local Agent.",
   "version": "1.16.0",
   "license": "MIT",
@@ -152,7 +153,7 @@
       {
         "name": "frag_fc_read",
         "displayName": "FRAG Finance Core Read",
-        "modelDescription": "Read only one human-authorized Finance Core Vault using the pinned official FC reader 1.12.0 / API 3.12.0. Use operation list with optional query (name, kind, segment or exact ID), kind and page; at most 10 matches per page from saved FRAG approval intersected with the current FC grant. Discovery retrieves no financial facts. Use operation read with the exact workspaceId and up to 10 approved recordIds. Try fewer records if the whole result exceeds budget. For balances cite FC-recorded observations with dates, currency and confirmation; do not infer current balances from postings. For investment questions use approved account evidence or an individually approved Portfolio Review (holdings and P&L), not invented goal completion. Report IDs authorize exact months/dates only. Monthly review covers three completed months; month-to-date is posted Journal activity only; economic-evidence is gross recorded balances and dated obligations, not disposable funds. Unknown or out-of-scope data stays unknown. No financial reconstruction, currency mixing, write, owner API or database access. The human reviews each result before handoff.",
+        "modelDescription": "Read only one human-authorized Finance Core Vault using the pinned official FC reader 1.13.0 / API 3.13.0. For a published Living balance, use operation published_balance with account (exact FC name) and observedDate (YYYY-MM-DD); do not list first or substitute another date or ordinary balance. Use operation list with optional query (name, kind, segment or exact ID), kind and page; at most 10 metadata matches per page. Use operation read with the exact workspaceId and up to 10 approved recordIds. For other balances cite FC-recorded observations with date, currency and confirmation; do not infer current balances from postings. For investment questions prefer approved account evidence or an individually approved Portfolio Review (holdings and P&L). Report IDs authorize exact months/dates only. Unknown or out-of-scope data stays unknown. No financial reconstruction, currency mixing, write, owner API or database access. The human reviews each result before handoff.",
         "canBeReferencedInPrompt": true,
         "toolReferenceName": "frag_fc_read",
         "inputSchema": {
@@ -163,8 +164,19 @@
               "type": "string",
               "enum": [
                 "list",
-                "read"
+                "read",
+                "published_balance"
               ]
+            },
+            "account": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "Published balance only: exact Finance Core account name."
+            },
+            "observedDate": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "Published balance only: exact date."
             },
             "workspaceId": {
               "type": "string"

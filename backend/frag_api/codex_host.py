@@ -34,14 +34,24 @@ PREFERENCES = {"theme": "system", "density": "compact", "motion": True, "runLimi
 def read_configuration_file(filename):
     path = Path(filename)
     no_links(path)
+
     def stamp(info):
-        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+                stat.S_ISREG(info.st_mode), info.st_nlink)
+
     before = path.lstat()
     if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > MAX_CONFIGURATION_BYTES:
         raise PolicyRejectedError()
+    expected = stamp(before)
     with path.open("rb") as file:
+        opened = os.fstat(file.fileno())
+        if stamp(opened) != expected:
+            raise PolicyRejectedError()
         content = file.read(MAX_CONFIGURATION_BYTES + 1)
-        if stamp(before) != stamp(os.fstat(file.fileno())) or stamp(before) != stamp(path.lstat()):
+        current, after = os.fstat(file.fileno()), path.lstat()
+        # Windows can report different ctimes for the path and the open handle.
+        if (len(content) != before.st_size or stamp(current) != expected or stamp(after) != expected
+                or opened.st_ctime_ns != current.st_ctime_ns or before.st_ctime_ns != after.st_ctime_ns):
             raise PolicyRejectedError()
     return content.decode("utf-8-sig")
 

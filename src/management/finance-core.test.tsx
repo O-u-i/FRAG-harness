@@ -117,3 +117,22 @@ test('an explicitly selected Portfolio Review is valid, but a different connecti
  expect(draftFcSelection({...updated,approvalCurrent:false},saved).recordIds).toEqual([]);
  expect(draftFcSelection({...updated,items:catalog.items},saved).recordIds).toEqual([]);
 });
+
+test('an exact published Living date is approved separately from ordinary account facts',()=>{
+ const item=catalog.items[0], prefix=`published-living-balance:${item.id}:`;
+ const selected:FcCatalog={...catalog,approvalCurrent:true,items:[item],readGrant:{mode:'selected',itemIds:[item.id]}};
+ const saved={workspaceId:'synthetic',recordIds:[prefix+'2026-08-18']};
+ const render=(connected:FcCatalog,selection?:typeof saved)=>renderToStaticMarkup(
+   <FinanceCoreFields catalog={connected} selection={selection} busy={false} perform={async()=>{}} onChange={()=>{}}/>);
+ expect(render(catalog)).not.toContain('aria-label="Published Living balance for Living cash"');
+ expect(render(selected,saved)).toContain('aria-label="Exact published date for Living cash"');
+ expect(render(selected,saved)).toContain('1 selected');
+ expect(render(selected,saved)).toContain('value="2026-08-18"');
+ expect(draftFcSelection(selected,saved)).toEqual(saved);
+ expect(validateFcSelection(saved,selected,'2026-08-31')).toBeUndefined();
+ expect(validateFcSelection(saved,catalog,'2026-08-31')).toContain('explicitly selected Living account');
+ for(const date of ['', '2026-02-30', '2026-09-01']) {
+   expect(validateFcSelection({...saved,recordIds:[prefix+date]},selected,'2026-08-31')).toContain('nonfuture date');
+ }
+ expect(validateFcSelection({...saved,recordIds:[...saved.recordIds,prefix+'2026-08-19']},selected,'2026-08-31')).toContain('one published');
+});

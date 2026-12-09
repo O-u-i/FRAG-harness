@@ -5,7 +5,8 @@ param(
     [ValidateRange(1, 3650)][int]$RetentionDays = 14,
     [ValidateRange(1, 10240)][int]$MaxEvidenceMiB = 300,
     [ValidateRange(1, 365)][int]$PressureMinAgeDays = 2,
-    [ValidateRange(1, 10240)][int]$MaxTotalMiB = 2048
+    [ValidateRange(1, 10240)][int]$MaxTotalMiB = 2048,
+    [ValidateRange(0, 10240)][int]$ReserveMiB = 0
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -62,7 +63,10 @@ if ($CloseRun) {
 $inventory = Read-Tree $temporaryRoot
 if ($NewRun) {
     if ($NewRun -notmatch '^[a-z][a-z0-9-]{1,47}$') { throw 'Purpose must be a short lowercase kebab-case identifier.' }
-    if ($inventory.bytes -ge ([long]$MaxTotalMiB * 1MB)) { throw 'Temporary storage exceeds its ceiling. Clean eligible work before creating another run.' }
+    if ($inventory.bytes -ge ([long]$MaxTotalMiB * 1MB) -or
+        $inventory.bytes + ([long]$ReserveMiB * 1MB) -gt ([long]$MaxTotalMiB * 1MB)) {
+        throw 'Insufficient temporary storage under the workspace ceiling. Clean eligible work before creating another run.'
+    }
     if ($inventory.blocked.Count -or $inventory.links.Count) { [Console]::Error.WriteLine('Temporary size is a lower bound: unreadable or linked legacy paths are protected.') }
     $null = Assert-Path $runsRoot
     $null = New-Item -ItemType Directory -Path $runsRoot -Force

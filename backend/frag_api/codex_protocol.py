@@ -16,7 +16,10 @@ TOOL_SCHEMAS = {"frag_search": SearchInput, "frag_read": ReadInput, "frag_fc_rea
 TOOL_DESCRIPTIONS = {
     "frag_search": "Search a human-authorized, already-built FRAG index. Evidence awaits approval in FRAG Review.",
     "frag_read": "Read selected IDs from an approved completed FRAG Search. Whole confirmed plans are optional.",
-    "frag_fc_read": "List or read the human-selected Finance Core subset for one Vault. A list is not factual evidence.",
+    "frag_fc_read": "Read the human-selected Finance Core subset for one Vault. For an exact dated published Living "
+                    "balance, use operation published_balance with account (exact FC name) and observedDate (YYYY-MM-DD); "
+                    "do not list first or substitute another date or ordinary balance. Other reads use approved IDs; "
+                    "a list is not factual evidence. Results require FRAG Review approval.",
 }
 MAX_INPUT_BYTES = 64 * 1024
 MAX_WIRE_BYTES = 128 * 1024

@@ -16,7 +16,7 @@ function setup() {
       createWebviewPanel(){const panel={onDidDispose(){},reveal(){},webview:{cspSource:'synthetic',asWebviewUri:()=>({toString:()=> 'synthetic'}),
         onDidReceiveMessage(fn){panel.handle=fn;},async postMessage(value){messages.push(value);}}};panels.push(panel);return panel;}}};
   const module={exports:{}};
-  vm.runInNewContext(readFileSync(join(__dirname,'../extension.cjs'),'utf8'),{module,process,URL,AbortController,Buffer,TextDecoder,
+  vm.runInNewContext(readFileSync(join(__dirname,'../extension.cjs'),'utf8'),{module,__dirname:join(__dirname,'..'),process,URL,AbortController,Buffer,TextDecoder,
     require(name){if(name==='vscode')return vscode;if(name==='./host-launcher.cjs')return {launchHost:async(...args)=>{launches.push(args);return owned;}};
       if(name.startsWith('./'))return require('../'+name.slice(2));
       if(name==='node:fs')return {...require('node:fs'),readFileSync:()=>'<head></head>'};return require(name);}});

@@ -1,0 +1,21 @@
+{
+  "models": [
+    {
+      "slug": "frag-synthetic-probe",
+      "display_name": "FRAG synthetic loopback",
+      "description": "Local deterministic FRAG verification",
+      "base_instructions": "Process only local FRAG probe prompts.",
+      "default_reasoning_level": "low",
+      "supported_reasoning_levels": [
+        { "effort": "low", "description": "Synthetic checks" }
+      ],
+      "shell_type": "disabled",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 0,
+      "support_verbosity": false,
+      "truncation_policy": { "mode": "tokens", "limit": 10000 },
+      "experimental_supported_tools": []
+    }
+  ]
+}

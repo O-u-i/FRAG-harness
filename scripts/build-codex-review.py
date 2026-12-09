@@ -17,7 +17,10 @@ DLLS = {
     "WebView2-LICENSE.txt": "LICENSE.txt",
     "WebView2-NOTICE.txt": "NOTICE.txt",
 }
-REVIEW_FILES = ("FragReview.exe", *DLLS, "review-receipt.json")
+REVIEW_CONFIG = "FragReview.exe.config"
+REVIEW_ICON = "frag-mark.ico"
+REVIEW_SOURCES = ("ReviewWindow.cs", "ReviewWindow.manifest", REVIEW_CONFIG, REVIEW_ICON)
+REVIEW_FILES = ("FragReview.exe", REVIEW_CONFIG, *DLLS, "review-receipt.json")
 
 
 def digest(path):
@@ -37,9 +40,12 @@ def build(package, output):
     references = ("System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll", "System.Web.Extensions.dll")
     managed = list(DLLS)[:2]
     subprocess.run([str(framework / "csc.exe"), "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
+        "/win32manifest:" + str(SOURCE / "ReviewWindow.manifest"),
+        "/win32icon:" + str(SOURCE / REVIEW_ICON),
         "/out:" + str(output / "FragReview.exe"), *(f"/r:{framework / name}" for name in references),
         *(f"/r:{output / name}" for name in managed), str(SOURCE / "ReviewWindow.cs")], check=True)
-    receipt = {"sdk": PIN, "sourceSha256": digest(SOURCE / "ReviewWindow.cs"),
+    (output / REVIEW_CONFIG).write_bytes((SOURCE / REVIEW_CONFIG).read_bytes())
+    receipt = {"sdk": PIN, "sources": {name: digest(SOURCE / name) for name in REVIEW_SOURCES},
         "files": {name: digest(output / name) for name in REVIEW_FILES[:-1]}}
     (output / REVIEW_FILES[-1]).write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 

@@ -1,5 +1,6 @@
 """User-visible connection operations, no real credentials or production installation."""
 from conftest import approval
+import asyncio
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -13,8 +14,12 @@ import time
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from mcp.shared.memory import create_connected_server_and_client_session
 
-from frag_api.fc_reader import install_fc
+from frag_api.codex_host import CodexHost
+from frag_api.codex_mcp import create_server
+from frag_api.codex_protocol import MAX_WIRE_BYTES, open_identity, project_paths, publish_endpoint
+from frag_api.fc_reader import FC_API_VERSION, FC_VERSION, install_fc
 from frag_api.main import create_app
 
 
@@ -36,10 +41,9 @@ def import_fc(api, text=None):
 
 
 @pytest.fixture
-def fc_case(tmp_path, fc_archive, monkeypatch):
-    state = tmp_path / 'state'; state.mkdir(); install_fc(fc_archive, state)
+def fc_service(monkeypatch):
     items, facts, calls = {}, {}, []
-    controls = {'apiVersion': '3.12.0', 'tokens': {SECRET}, 'vault': 'synthetic', 'catalog_vault': 'synthetic',
+    controls = {'apiVersion': FC_API_VERSION, 'tokens': {SECRET}, 'vault': 'synthetic', 'catalog_vault': 'synthetic',
         'grant': {'mode': 'living', 'itemIds': []}, 'scopes': ['ledger:read']}
     def serve(request):
         assert request.method == 'GET'
@@ -64,7 +68,13 @@ def fc_case(tmp_path, fc_archive, monkeypatch):
         return httpx.Response(200, json=value)
     real = httpx.Client
     monkeypatch.setattr(httpx, 'Client', lambda **kw: real(**{**kw, 'transport': httpx.MockTransport(serve)}))
-    return state, items, facts, calls, controls
+    return items, facts, calls, controls
+
+
+@pytest.fixture
+def fc_case(tmp_path, fc_archive, fc_service):
+    state = tmp_path / 'state'; state.mkdir(); install_fc(fc_archive, state)
+    return state, *fc_service
 
 
 def account(index):
@@ -175,6 +185,89 @@ def test_changed_config_or_revoked_grant_refuses_pending_delivery(fc_case):
         assert import_fc(api).json()['approvalCurrent'] is False
 
 
+@pytest.mark.parametrize('published', [False, True])
+def test_codex_fc_read_releases_only_approved_evidence_and_rechecks_live_grant(tmp_path, fc_archive, fc_service, published):
+    items, facts, calls, controls = fc_service
+    item, fact = account(0)
+    items[item['id']] = item
+    controls['grant'] = {'mode': 'selected', 'itemIds': [item['id']]}
+    day = '2026-08-18'
+    endpoint = '/api/v3/workspaces/synthetic/reader/' + ('published-living-balances/' if published else 'items/') + item['id']
+    record_id = 'finance-item:' + item['id']
+    read = {'operation': 'read', 'workspaceId': 'synthetic', 'recordIds': [record_id]}
+    if published:
+        record_id = f"published-living-balance:{item['id']}:{day}"
+        data = {'accountItemId': item['id'], 'label': item['label'], 'observedDate': day, 'amount': '216.34',
+            'currency': 'CNY', 'publishedRecordId': 'synthetic-living-publication', 'publishedRevision': 1}
+        fact = {**data, 'revision': fingerprint(data)}
+        read = {'operation': 'published_balance', 'account': item['label'], 'observedDate': day}
+    facts[endpoint] = fact
+
+    async def run():
+        project, installation = tmp_path / 'project', tmp_path / 'installation'
+        (project / '.git').mkdir(parents=True)
+        bundled = installation / f'resources/finance-core/finance-core-frag-plugin-v{FC_VERSION}.zip'
+        bundled.parent.mkdir(parents=True)
+        shutil.copyfile(fc_archive, bundled)
+        configuration = tmp_path / 'synthetic.env'
+        configuration.write_text(config(), encoding='utf-8')
+        workspace, state, identity = project_paths(project, tmp_path / 'private', installation)
+        open_identity(state, identity)
+        host = CodexHost(workspace, state, installation, enable_fc=True)
+        repository = host.api.state.tools.repository
+        async with host.api.router.lifespan_context(host.api):
+            server = await asyncio.start_server(host.client, '127.0.0.1', 0, limit=MAX_WIRE_BYTES)
+            async with server:
+                publish_endpoint(state, identity, server.sockets[0].getsockname()[1], host.key)
+                imported = (await host.manage('fc-import-file', {'path': str(configuration)}))['value']
+                assert imported['approvalCurrent'] is False and imported['items'] == [item]
+                async with create_connected_server_and_client_session(create_server(state, identity, enable_fc=True)) as mcp:
+                    before = list(calls)
+                    unselected = await mcp.call_tool('frag_fc_read', read)
+                    assert unselected.isError and unselected.content[0].text == 'NOT_FOUND'
+                    assert calls == before and not host.reviews.queue()
+                    saved = await host.manage('source-save', {'id': 'finance-core', 'kind': 'fc', 'approved': True,
+                        'revision': 0, 'fcSelection': {'workspaceId': 'synthetic', 'recordIds': [record_id]},
+                        'connectionRevision': imported['connectionRevision']})
+                    assert 'value' in saved
+                    if published:
+                        for wrong in ({'observedDate': '2026-08-19'}, {'account': 'Living cash'}, {'account': 'Other account'}):
+                            refused = await mcp.call_tool('frag_fc_read', {**read, **wrong})
+                            assert refused.isError and refused.content[0].text == 'POLICY_REJECTED'
+                        assert endpoint not in calls and not host.reviews.queue()
+                    for changed in (['none', 'revision', 'grant'] if published else ['none', 'grant']):
+                        pending = asyncio.create_task(mcp.call_tool('frag_fc_read', read))
+                        async with asyncio.timeout(8):
+                            while not (queue := (await host.manage('review-queue', {}))['pending']):
+                                await asyncio.sleep(.02)
+                        key = queue[0]['runId']
+                        assert queue == [{'runId': key, 'tool': 'frag_fc_read'}]
+                        preview = await host.manage('review-preview', {'runId': key})
+                        assert not pending.done() and repository.get(key).pack is None
+                        assert SECRET not in preview['payload']
+                        if changed == 'grant':
+                            controls['tokens'].clear()
+                        if changed == 'revision':
+                            updated = {**data, 'publishedRevision': 2, 'amount': '216.35'}
+                            facts[endpoint] = {**updated, 'revision': fingerprint(updated)}
+                        assert (await host.manage('review-decision', {'runId': key, 'digest': preview['digest'],
+                            'approve': True})) == {'recorded': True}
+                        result = await asyncio.wait_for(pending, 8)
+                        final = repository.get(key)
+                        assert not host.reviews.queue()
+                        if changed != 'none':
+                            error = 'REVISION_CONFLICT' if changed == 'revision' else 'FC_ARTIFACT_OR_CONFIG_INVALID'
+                            assert result.isError and result.content[0].text == error
+                            assert final.status == 'failed' and final.pack is None
+                            facts[endpoint] = fact
+                        else:
+                            assert not result.isError and result.content[0].text == preview['payload']
+                            value = json.loads(json.loads(preview['payload'])['evidence'][0]['text'].split('\n', 1)[1])
+                            assert value == fact
+                            assert final.status == 'completed' and final.result_digest == preview['digest']
+    asyncio.run(run())
+
+
 def test_large_approval_paginated_metadata_and_batch_bound_reads(fc_case):
     state, items, facts, calls, _ = fc_case
     for i in range(14):
@@ -266,7 +359,7 @@ def test_first_host_start_prepares_bundled_pinned_reader_without_credentials_or_
     for path in (installation, project, state):
         path.mkdir()
     resources = installation / 'resources/finance-core'; resources.mkdir(parents=True)
-    shutil.copyfile(fc_archive, resources / 'finance-core-frag-plugin-v1.12.0.zip')
+    shutil.copyfile(fc_archive, resources / f'finance-core-frag-plugin-v{FC_VERSION}.zip')
     legacy = state / 'plugins/finance-core/versions' / legacy_version / 'retained.txt'
     legacy.parent.mkdir(parents=True); legacy.write_text('Synthetic old version: retain for rollback.')
     pointer = state / 'plugins/finance-core/current.json'
@@ -298,7 +391,7 @@ def test_first_host_start_prepares_bundled_pinned_reader_without_credentials_or_
             assert legacy.read_text() == 'Synthetic old version: retain for rollback.'
             assert not (state / 'fc.env').exists()
             current = json.loads(pointer.read_text())
-            assert current == {'enabled': False, 'version': legacy_version} if disabled else current == {'enabled': True, 'version': '1.12.0'}
+            assert current == {'enabled': False, 'version': legacy_version} if disabled else current == {'enabled': True, 'version': FC_VERSION}
     finally:
         process.terminate()
         process.wait(timeout=10)
@@ -308,7 +401,7 @@ def test_duplicate_host_cannot_upgrade_reader_files_owned_by_a_running_backend(t
     installation, project, state = (tmp_path / name for name in ('installation', 'project', 'state'))
     for path in (installation, project, state): path.mkdir()
     resources = installation / 'resources/finance-core'; resources.mkdir(parents=True)
-    shutil.copyfile(fc_archive, resources / 'finance-core-frag-plugin-v1.12.0.zip')
+    shutil.copyfile(fc_archive, resources / f'finance-core-frag-plugin-v{FC_VERSION}.zip')
     pointer = state / 'plugins/finance-core/current.json'; pointer.parent.mkdir(parents=True)
     original = json.dumps({'enabled': True, 'version': '1.9.0'})
     pointer.write_text(original)

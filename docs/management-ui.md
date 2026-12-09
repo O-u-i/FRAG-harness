@@ -1,13 +1,15 @@
 # Management UI · FRAG 1.16.0
 
-The Codex candidate opens the same tabs in the separate [FRAG Review window](../integrations/codex/README.md).
-Its evidence queue approves only the original in-flight call. It uses byte
-limits without token fitting and imports the private FC file via a native picker.
+Open the project's [FRAG Review window](../integrations/codex/README.md) for
+**Settings**, **Runs**, and **Memory**. Keep it open while working in Windows
+Codex. Codex owns chat, the model and the answer. FRAG reads existing files
+and approved Finance Core evidence; it does not create a workspace or change
+financial records.
 
-**FRAG: Open Settings**, **FRAG: Open Runs** and **FRAG: Open Memory** open the
-extension Webview in the main VS Code window. Native Chat owns the model and
-answer. FRAG reads existing files and approved Finance Core evidence; it does
-not create a workspace or change financial records.
+The Review window uses the active monitor's DPI. It does not block Windows
+screenshots, recordings, or screen sharing. Do not capture or share private
+previews. For archived VS Code commands, see the
+[rollback guide](../integrations/vscode/README.md).
 
 ## Settings
 
@@ -19,25 +21,27 @@ not create a workspace or change financial records.
 - **Finance Core:** import the full connection, check the Vault and select
   the exact subset. Item filters and **Selected only** do not change the
   selection. Bulk selection covers current ordinary items, never report
-  windows or Portfolio Reviews. [Finance Core setup](finance-core-plugin-handoff.md).
+  windows or Portfolio Reviews. Published Living balances require an
+  explicitly selected Living account in FC and a separately approved exact
+  nonfuture date in FRAG. [Finance Core setup](finance-core-plugin-handoff.md).
 - **Confirmed plans and selected Memory:** human-reviewed versions only.
   Review the whole document before confirming it from a completed Search.
   Refreshing an index does not renew a changed confirmation. See [complete
   plans](confirmed-plan-evidence.md) and [Memory](runtime-memory.md).
 - **Folders & storage:** see the effective storage container, project-private
-  state, `runtime.sqlite3`, `rag/native` and Host, plus the tool-result token
-  cap. Open the exact private folder or native User Settings here. Stop the
-  backend and reload after changing the storage/Host location; FRAG does not
-  migrate or merge old state.
+  state, `runtime.sqlite3`, `rag/native`, Host and evidence budget. In Codex,
+  the budget is 16 KiB with no native tokenizer. FRAG does not migrate or
+  merge state when changing storage or Host.
 
 ## Evidence review and Runs
 
-Saving source scope is not permission to send its contents. The separate
-**FRAG · Review evidence** tab displays the exact redacted JSON under
-consideration. Check the native Chat model/provider and review the content
-before approving. If token fitting changes the bytes, review the new payload.
-Cancel, close the tab, or let it expire to refuse the handoff. Source
-authorization and evidence revisions are verified again at completion.
+Saving source scope is not permission to send its contents. In
+**Evidence review**, open the pending call and check the selected Codex model
+and exact redacted JSON. Tick the confirmation and select
+**Approve exact handoff** to let the original call continue. Use
+**Cancel request** to refuse it. Closing Review or letting the request expire
+also prevents a pending handoff. FRAG checks source authorization and revisions
+again before delivery.
 
 Runs can be filtered by status, ID, tool and source. Completed Runs include the
 final pack and revisions; prepared, failed or cancelled Runs do not expose a
@@ -55,6 +59,6 @@ evidence limits or financial rules. Search opens from the magnifier; Escape
 clears and closes it.
 
 Keep the backend database, FC configuration, indexes and evidence packs out
-of Git and shared locations. FC owns Vault storage; the extension's storage is
+of Git and shared locations. FC owns Vault storage; FRAG's private state is
 not a path to the FC database. See [runtime settings](../README.md#frag-runtime-settings)
-and [acceptance checks](manual-acceptance.md).
+and the [Windows desktop gate](../integrations/codex/README.md#windows-desktop-gate).

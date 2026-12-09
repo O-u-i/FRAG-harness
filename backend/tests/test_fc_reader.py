@@ -3,9 +3,9 @@ import json
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from frag_api.fc_reader import install_fc, load_fc, _checked_package
+from frag_api.fc_reader import FC_VERSION, install_fc, load_fc, _checked_package
 from frag_api.main import create_app
-from test_fc_connection import fc_case, import_fc, auth_scope, AUTH
+from test_fc_connection import fc_case, fc_service, import_fc, auth_scope, AUTH
 from frag_api.errors import PluginValidationError
 
 
@@ -15,7 +15,7 @@ def test_fc_package_is_named_and_byte_pinned(tmp_path, fc_archive, monkeypatch):
     monkeypatch.setenv('FINANCE_CORE_PLUGIN_READ_TOKEN','synthetic-token')
     monkeypatch.setenv('FINANCE_CORE_PLUGIN_RECORDS_JSON','{"synthetic":["entry:one"]}')
     reader = load_fc(state/'plugins')
-    assert reader.version == '1.12.0'
+    assert reader.version == FC_VERSION
     assert reader.id == 'finance-core'
     with pytest.raises(PluginValidationError):
         _checked_package(state/'plugins','untrusted-other')

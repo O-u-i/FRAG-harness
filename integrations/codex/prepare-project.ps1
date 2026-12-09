@@ -115,6 +115,11 @@ access = "deny"
 [computer_use]
 default_app_access = "deny"
 
+# Disable desktop Artifact Session. This client still requires a transport field for a disabled MCP server.
+[mcp_servers.artifact_session]
+command = ""
+enabled = false
+
 "@
 if ($ProjectMcpProbe) {
     $config += @"

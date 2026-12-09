@@ -37,6 +37,12 @@ model/provider approval. Use a nonsecret local export only when testing
 connection mechanics; never put real values, auth files or screenshots in
 regression fixtures or Git.
 
+For a Vault with a published Living record, the recorded-balance check can
+exercise the exact-date `published_balance` path: explicitly select the
+Living account in FC, then separately authorize its exact nonfuture date in
+FRAG. Compare the returned amount, currency and date with that published
+record in FC.
+
 A completed discovery only confirms delivery of metadata. Check the
 completed read against FC, then check the answer against the read. No FRAG
 signal certifies financial accuracy, whole-Vault completeness, provider

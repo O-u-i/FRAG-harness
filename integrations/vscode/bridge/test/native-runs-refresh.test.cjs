@@ -20,7 +20,7 @@ test('all native tools invalidate Runs after success, failure and cancellation; 
    postMessage(message){messages.push(message);events.push('notification');if(notificationFailure==='throw')throw Error('closed');return notificationFailure==='reject'?Promise.reject(Error('closed')):Promise.resolve(true);}},
    onDidDispose(fn){disposePanel=fn;},reveal(){}})}};
  const module={exports:{}};
- vm.runInNewContext(readFileSync(join(__dirname,'../extension.cjs'),'utf8'),{module,process,URL,AbortController,setTimeout,clearTimeout,
+ vm.runInNewContext(readFileSync(join(__dirname,'../extension.cjs'),'utf8'),{module,__dirname:join(__dirname,'..'),process,URL,AbortController,setTimeout,clearTimeout,
   require(name){if(name==='vscode')return vscode;if(name==='./host-launcher.cjs')return {launchHost:async()=>owned};
    if(name==='./tool-result.cjs')return {...require('../tool-result.cjs'),fitPack:async()=>{if(mode==='failure')throw Error('TOKEN_BUDGET');return {omitted:[],tokens:null};}};
    if(name==='./evidence-preview.cjs')return {preview:async()=>true};

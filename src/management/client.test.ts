@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 let listener:(event:{data:unknown})=>void;
 const sent:unknown[]=[];
 beforeEach(()=>{
@@ -6,6 +6,7 @@ beforeEach(()=>{
  vi.stubGlobal('window',{addEventListener:(_name:string,fn:typeof listener)=>{listener=fn;}});
  vi.stubGlobal('acquireVsCodeApi',()=>({postMessage:(message:unknown)=>sent.push(message)}));
 });
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 test('management requests correlate out-of-order replies and expose backend rejection',async()=>{
  const {request}=await import('./client');
  const first=request('overview'),second=request('source-build',{sourceId:'kb'});
@@ -27,5 +28,21 @@ test('native Review transport accepts only native message replies and sends no c
  expect(sent).toEqual([{id:1,action:'review-preview',body:{runId:'synthetic'}}]);
  reply!({data:{id:1,value:{payload:'synthetic payload'}}});
  expect(await first).toEqual({payload:'synthetic payload'});
- vi.unstubAllGlobals();
+});
+test('an unanswered Review queue poll expires without expiring a human decision',async()=>{
+ vi.useFakeTimers();
+ let reply:typeof listener;
+ vi.stubGlobal('chrome',{webview:{postMessage:(message:unknown)=>sent.push(message),addEventListener:(_name:string,fn:typeof listener)=>{reply=fn;}}});
+ const {request}=await import('./client');
+ const timedOut=expect(request('review-queue')).rejects.toThrow('FRAG_REVIEW_QUEUE_TIMEOUT');
+ const decision=request('review-decision',{runId:'synthetic',approve:false});
+ await vi.advanceTimersByTimeAsync(5000);
+ await timedOut;
+ const retry=request('review-queue');
+ reply!({data:{id:1,value:{pending:['stale'],revision:0}}});
+ reply!({data:{id:3,value:{pending:[],revision:1}}});
+ reply!({data:{id:2,value:{recorded:true}}});
+ expect(await retry).toEqual({pending:[],revision:1});
+ expect(await decision).toEqual({recorded:true});
+ expect(vi.getTimerCount()).toBe(0);
 });

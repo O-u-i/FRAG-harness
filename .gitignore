@@ -128,8 +128,10 @@ exports/
 real-data/
 attachments/
 
-# Reviewed synthetic Management screenshot only.
+# Reviewed synthetic screenshot and FRAG artwork.
 !/docs/images/management.png
+!/docs/images/frag-logo.png
+!/integrations/vscode/bridge/frag-mark.png
 
 # Local context sources: publish only the instructions, never local folder names or files.
 local-sources/**

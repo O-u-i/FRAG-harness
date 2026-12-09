@@ -10,7 +10,7 @@ from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
 
-from frag_api.codex_host import CodexHost
+from frag_api.codex_host import CodexHost, read_configuration_file
 from frag_api.codex_mcp import call
 from frag_api.codex_protocol import MAX_WIRE_BYTES, endpoint, open_identity, project_paths, publish_endpoint, receive, send, tool_arguments
 from frag_api.errors import PolicyRejectedError, RuntimeConflictError
@@ -76,6 +76,34 @@ async def handoff(mcp, host, tool, args, *, approve=True):
     assert await host.manage("review-decision", decision) == {"recorded": True}
     result = await pending
     return exact, result
+
+
+@pytest.mark.parametrize("changes_during_read", [False, True])
+def test_import_compares_change_times_only_within_the_same_stat_source(tmp_path, monkeypatch, changes_during_read):
+    path = tmp_path / "connection.env"
+    text = 'FINANCE_CORE_PLUGIN_RECORDS_JSON={"synthetic-vault":[]}\n'
+    path.write_bytes(text.encode("utf-8-sig"))
+    path_info = path.lstat()
+    native_fstat = os.fstat
+    observations = 0
+
+    def fstat(fd):
+        nonlocal observations
+        info = native_fstat(fd)
+        if not os.path.samestat(info, path_info):
+            return info
+        observations += 1
+        # Windows can report a different ctime for the handle of the same file.
+        return os.stat_result(info, {"st_mtime_ns": info.st_mtime_ns,
+            "st_ctime_ns": path_info.st_ctime_ns + (observations if changes_during_read else 1)})
+
+    monkeypatch.setattr(os, "fstat", fstat)
+    if changes_during_read:
+        with pytest.raises(PolicyRejectedError):
+            read_configuration_file(path)
+        assert observations == 2
+    else:
+        assert read_configuration_file(path) == text
 
 
 @pytest.mark.parametrize("enable_fc", [False, True])
@@ -200,6 +228,25 @@ def test_mcp_no_leak_on_cancel_timeout_revision_drift_or_restart(tmp_path):
                 assert result.isError and text(result) == "INDEX_STALE_REFRESH_REQUIRED"
                 assert repo.get(key).status == "failed" and not repo.get(key).pack
                 assert (await host.manage("source-build", {"sourceId": "kb"})).get("value")
+
+                pending = asyncio.create_task(mcp.call_tool("frag_search", {"query": "orchard"}))
+                key = await until(lambda: next(iter(host.reviews.open), None))
+                exact = await host.manage("review-preview", {"runId": key})
+                profile = repo.profile("kb")
+                changed = await host.manage("source-save",
+                    profile.model_dump(by_alias=True) | {"enabled": False})
+                assert changed["value"]["enabled"] is False
+                assert await host.manage("review-decision", {"runId": key, "digest": exact["digest"],
+                    "approve": True}) == {"recorded": True}
+                result = await pending
+                assert result.isError and text(result) == "POLICY_REJECTED"
+                refused = repo.get(key)
+                assert refused.status == "failed" and refused.pack is None and refused.result_digest is None
+                assert not host.reviews.queue()
+                assert (await host.manage("source-save",
+                    changed["value"] | {"enabled": True}))["value"]["enabled"] is True
+                assert (await host.manage("source-build", {"sourceId": "kb"})).get("value")
+
                 lost = asyncio.create_task(call(state, identity, "frag_search", {"query": "orchard"}))
                 key = await until(lambda: next(iter(host.reviews.open), None))
                 previous = host.reviews.preview(key)

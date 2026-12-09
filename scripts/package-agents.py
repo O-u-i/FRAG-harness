@@ -23,7 +23,9 @@ def put(archive,source,destination):
     archive.writestr(destination,source.read_bytes())
 
 def build(fc_archive, codex_review=None):
-    pin=re.search(r'^FC_ARCHIVE_SHA256 = "([a-f0-9]{64})"$',(ROOT/'backend/frag_api/fc_reader.py').read_text(),re.M).group(1)
+    pins=(ROOT/'backend/frag_api/fc_reader.py').read_text()
+    pin=re.search(r'^FC_ARCHIVE_SHA256 = "([a-f0-9]{64})"$',pins,re.M).group(1)
+    fc_version=re.search(r'^FC_VERSION = "(\d+\.\d+\.\d+)"$',pins,re.M).group(1)
     if not fc_archive.is_file() or fc_archive.is_symlink() or sha256(fc_archive.read_bytes()).hexdigest()!=pin:
         raise ValueError('Supply the exact byte-pinned official Finance Core reader archive.')
     OUT.mkdir(parents=True,exist_ok=True)
@@ -36,7 +38,7 @@ def build(fc_archive, codex_review=None):
         windows = run_path(str(ROOT/'scripts/build-codex-review.py'))
         receipt = json.loads((codex_review/'review-receipt.json').read_text(encoding='utf-8'))
         if (receipt['sdk'] != windows['PIN']
-                or receipt['sourceSha256'] != windows['digest'](CODEX/'windows/ReviewWindow.cs')
+                or receipt.get('sources') != {name: windows['digest'](CODEX/'windows'/name) for name in windows['REVIEW_SOURCES']}
                 or receipt['files'] != {name: windows['digest'](codex_review/name) for name in windows['REVIEW_FILES'][:-1]}):
             raise ValueError('Review Window binary, notice or build receipt does not match.')
         plugin = OUT/f'frag-codex-{VERSION}.zip'
@@ -69,10 +71,10 @@ def build(fc_archive, codex_review=None):
         for name in assets:put(archive,VIEW/name,'resources/dist/'+name)
         put(archive,ROOT/'integrations/vscode/README.md','resources/install.md')
         put(archive,ROOT/'integrations/vscode/install-host.ps1','install-host.ps1')
-        put(archive,fc_archive,'resources/finance-core/finance-core-frag-plugin-v1.12.0.zip')
+        put(archive,fc_archive,f'resources/finance-core/finance-core-frag-plugin-v{fc_version}.zip')
         put(archive,ROOT/'integrations/finance-core-LICENSE.txt','resources/licenses/Finance-Core-LICENSE.txt')
         put(archive,ROOT/'integrations/dracula-LICENSE.txt','resources/licenses/Dracula-LICENSE.txt')
-        notices=['Finance Core official reader 1.12.0: MIT; original license in Finance-Core-LICENSE.txt. The byte-pinned reader archive is unchanged.']
+        notices=[f'Finance Core official reader {fc_version}: MIT; original license in Finance-Core-LICENSE.txt. The byte-pinned reader archive is unchanged.']
         notices.append('Dracula palette: MIT, Copyright (c) 2023 Dracula Theme; original license in Dracula-LICENSE.txt. Colors adapted for accessible muted text; no theme code copied. Source commit e22ebcc048b8aff586f9bc94db30ff5347070b42.')
         locked=json.loads((ROOT/'package-lock.json').read_text())['packages']
         for name in ['react','react-dom','scheduler']:
@@ -88,11 +90,12 @@ def build(fc_archive, codex_review=None):
         archive.writestr('resources/licenses/THIRD_PARTY_NOTICES.txt','\n'.join(notices)+'\n')
     bridge=ROOT/'integrations/vscode/bridge'
     vsix=OUT/f'frag-bridge-{VERSION}.vsix'
+    icon='frag-mark.png'
     with zipfile.ZipFile(vsix,'w',zipfile.ZIP_DEFLATED) as archive:
-        for name in ['package.json','extension.cjs','host-launcher.cjs','tool-result.cjs','evidence-preview.cjs','README.md']:put(archive,bridge/name,'extension/'+name)
+        for name in ['package.json','extension.cjs','host-launcher.cjs','tool-result.cjs','evidence-preview.cjs','README.md',icon]:put(archive,bridge/name,'extension/'+name)
         put(archive,ROOT/'LICENSE','extension/LICENSE.txt')
-        archive.writestr('[Content_Types].xml','''<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="json" ContentType="application/json"/><Default Extension="cjs" ContentType="application/javascript"/><Default Extension="md" ContentType="text/markdown"/><Default Extension="txt" ContentType="text/plain"/><Default Extension="vsixmanifest" ContentType="text/xml"/></Types>''')
-        archive.writestr('extension.vsixmanifest',f'''<?xml version="1.0" encoding="UTF-8"?><PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011"><Metadata><Identity Language="en-US" Id="frag-bridge" Version="{VERSION}" Publisher="frag-local"/><DisplayName>FRAG Evidence Tools</DisplayName><Description xml:space="preserve">Read-only evidence tools for the native Local Agent.</Description><Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.140.0"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui"/></Properties></Metadata><Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation><Dependencies/><Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="extension/LICENSE.txt" Addressable="true"/></Assets></PackageManifest>''')
+        archive.writestr('[Content_Types].xml','''<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="json" ContentType="application/json"/><Default Extension="cjs" ContentType="application/javascript"/><Default Extension="md" ContentType="text/markdown"/><Default Extension="txt" ContentType="text/plain"/><Default Extension="png" ContentType="image/png"/><Default Extension="vsixmanifest" ContentType="text/xml"/></Types>''')
+        archive.writestr('extension.vsixmanifest',f'''<?xml version="1.0" encoding="UTF-8"?><PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011"><Metadata><Identity Language="en-US" Id="frag-bridge" Version="{VERSION}" Publisher="frag-local"/><DisplayName>FRAG Evidence Tools</DisplayName><Description xml:space="preserve">Read-only evidence tools for the native Local Agent.</Description><Icon>extension/{icon}</Icon><Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.140.0"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui"/></Properties></Metadata><Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation><Dependencies/><Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="extension/LICENSE.txt" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/{icon}" Addressable="true"/></Assets></PackageManifest>''')
     receipt=[{'file':p.name,'bytes':p.stat().st_size,'sha256':sha256(p.read_bytes()).hexdigest(),'artifactWrittenAt':datetime.fromtimestamp(p.stat().st_mtime,timezone.utc).isoformat()} for p in [host,*artifacts,vsix]]
     (OUT/'SHA256SUMS').write_text(''.join(f"{item['sha256']}  {item['file']}\n" for item in receipt), encoding='ascii')
     (OUT/f'receipt-{VERSION}.json').write_text(json.dumps(receipt,indent=2)+'\n');print(json.dumps(receipt,indent=2))

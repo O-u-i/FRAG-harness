@@ -14,7 +14,7 @@ from uuid import uuid4
 from frag_api.errors import PluginValidationError, PolicyRejectedError
 from frag_api.fc_reader import FC_INSTALLED_DIGEST, FC_VERSION, _checked_package, load_fc
 from frag_api.request_spec import fingerprint, strict_json
-from frag_api.schemas.plugin import FC_ITEM_PATTERN
+from frag_api.schemas.plugin import FC_ITEM_PATTERN, PUBLISHED_LIVING_BALANCE
 
 KEYS = ('FINANCE_CORE_PLUGIN_API_URL', 'FINANCE_CORE_PLUGIN_UI_URL',
         'FINANCE_CORE_PLUGIN_READ_TOKEN', 'FINANCE_CORE_PLUGIN_RECORDS_JSON')
@@ -230,6 +230,8 @@ def catalog_id(record_id):
     kind, _, dates = record_id.partition(':')
     today = datetime.now(timezone(timedelta(hours=8))).date()
     try:
+        if match := re.fullmatch(rf'{PUBLISHED_LIVING_BALANCE}(account:[a-f0-9]{{32}}):([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})', record_id):
+            return match[1] if date.fromisoformat(match[2]) <= today else None
         if kind == 'monthly-review' and re.fullmatch(r'\d{4}-\d{2}', dates) and date(1, 3, 1) <= date.fromisoformat(dates + '-01') < today.replace(day=1):
             return 'report:' + kind
         if kind == 'month-to-date' and re.fullmatch(r'\d{4}-\d{2}-\d{2}', dates) and date.fromisoformat(dates) <= today:
@@ -247,7 +249,19 @@ def authorized_records(options, selected):
     if selected is None or options['workspace']['id'] != selected.workspace_id:
         raise PolicyRejectedError()
     items = {item['id']: item for item in options['items']}
-    return {record: items[key] for record in selected.record_ids if (key := catalog_id(record)) in items}
+    allowed = {}
+    for record in selected.record_ids:
+        item = items.get(catalog_id(record))
+        if item is None:
+            continue
+        if record.startswith(PUBLISHED_LIVING_BALANCE):
+            grant = options['readGrant']
+            if item['kind'] != 'account' or item['segment'] != 'living' or grant['mode'] != 'selected' or item['id'] not in grant['itemIds']:
+                continue
+            label = item['label']
+            item = {**item, 'accountLabel': label, 'label': f"{label} · Published Living balance · {record.rsplit(':', 1)[1]}"}
+        allowed[record] = item
+    return allowed
 
 
 def ensure_bundled_reader(installation, state):

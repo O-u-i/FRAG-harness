@@ -11,7 +11,14 @@ const ranges = {all:'All financial data in this Vault, including future items',l
 const kindLabels:Record<string,string> = {account:'Accounts',plan:'Plans',report:'Reports',arrangement:'Arrangements','portfolio-review':'Portfolio Reviews'};
 const segmentLabels = {living:'Living',investment:'Investment',vault:'Whole Vault'};
 const isOrdinary = (item:FcCatalog['items'][number]) => !['report','portfolio-review'].includes(item.kind);
-export const recordCatalogId = (record:string) => record.startsWith('finance-item:') ? record.slice('finance-item:'.length) : 'report:'+record.split(':')[0];
+const publishedBalance = 'published-living-balance:';
+const exactBalanceGrant = (item:FcCatalog['items'][number], grant:FcCatalog['readGrant']) =>
+  item.kind==='account' && item.segment==='living' && grant.mode==='selected' && grant.itemIds.includes(item.id);
+export const recordCatalogId = (record:string) => {
+  if(record.startsWith('finance-item:')) return record.slice('finance-item:'.length);
+  if(record.startsWith(publishedBalance)) return record.slice(publishedBalance.length,record.lastIndexOf(':'));
+  return 'report:'+record.split(':')[0];
+};
 export function draftFcSelection(catalog:FcCatalog, selection?:FcSelection|null):FcSelection {
   const ids = new Set(catalog.items.map(item=>item.id));
   return { workspaceId:catalog.workspace.id, recordIds:catalog.approvalCurrent && selection?.workspaceId===catalog.workspace.id
@@ -25,10 +32,12 @@ export function validateFcSelection(selection?:FcSelection|null,catalog?:FcCatal
   if(!selection.recordIds.length) return 'Select at least one financial item.';
   if(selection.recordIds.length>500 || new Set(selection.recordIds).size!==selection.recordIds.length) return 'Select up to 500 distinct financial items.';
   const day=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000') && Number.isFinite(Date.parse(value+'T00:00:00Z')) && new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+  const balanceAccounts = new Set<string>();
   for(const record of selection.recordIds) {
     const [kind,first,second,...extra]=record.split(':');
     const catalogId=recordCatalogId(record);
-    if(catalog && !catalog.items.some(item=>item.id===catalogId)) return 'A selected item is outside this connection grant. Review the full selection.';
+    const item=catalog?.items.find(item=>item.id===catalogId);
+    if(catalog && !item) return 'A selected item is outside this connection grant. Review the full selection.';
     if(kind==='monthly-review') {
       if(second!==undefined || extra.length || !/^\d{4}-(0[1-9]|1[0-2])$/.test(first ?? '') || first<'0001-03' || first>=today.slice(0,7)) return 'Choose a valid final completed month for every selected monthly review.';
     } else if(kind==='month-to-date') {
@@ -37,6 +46,12 @@ export function validateFcSelection(selection?:FcSelection|null,catalog?:FcCatal
       if(extra.length || !day(first ?? '') || !day(second ?? '')) return 'Complete valid Balances as of and Obligations through dates for every selected economic report.';
       const days=(Date.parse(second+'T00:00:00Z')-Date.parse(first+'T00:00:00Z'))/86400000;
       if(days<=0 || days>366) return 'Obligations through must be 1–366 days after Balances as of.';
+    } else if(record.startsWith(publishedBalance)) {
+      if(first!=='account' || !/^[a-f0-9]{32}$/.test(second ?? '') || extra.length!==1 || !day(extra[0]) || extra[0]>today)
+        return 'Choose one valid nonfuture date for the published Living balance.';
+      if(catalog && item && !exactBalanceGrant(item,catalog.readGrant)) return 'Published Living balances require an explicitly selected Living account in FC.';
+      if(balanceAccounts.has(catalogId)) return 'Select one published Living balance date per account.';
+      balanceAccounts.add(catalogId);
     } else if(!/^finance-item:(?:(?:account|asset|plan|arrangement|transfer):[a-f0-9]{32}|portfolio-review:[a-f0-9]{64})$/.test(record)) return 'A selected financial item is invalid. Review the full selection.';
   }
 }
@@ -53,8 +68,9 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
   const setRecords = (values:string[]) => onChange({workspaceId:catalog!.workspace.id,recordIds:values});
   const reportRecord = (id:string) => records.find(record=>record.startsWith(id+':'));
   const selectedRecord = (item:FcCatalog['items'][number]) => item.kind==='report' ? reportRecord(item.id.replace('report:','')) : records.find(record=>record==='finance-item:'+item.id);
+  const balanceRecord = (id:string) => records.find(record=>record.startsWith(publishedBalance+id+':'));
   const ordinary = catalog?.items.filter(isOrdinary).map(item=>'finance-item:'+item.id) ?? [];
-  const matchingItems = catalog?.items.filter(item=>(activeKind==='all' || item.kind===activeKind) && (!selectedOnly || selectedRecord(item)!==undefined) && `${item.label} ${item.kind} ${item.segment ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) ?? [];
+  const matchingItems = catalog?.items.filter(item=>(activeKind==='all' || item.kind===activeKind) && (!selectedOnly || selectedRecord(item)!==undefined || balanceRecord(item.id)!==undefined) && `${item.label} ${item.kind} ${item.segment ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) ?? [];
   function closeSearch() {setQuery('');setSearchOpen(false);searchButton.current?.focus();}
   function toggle(id:string,checked:boolean,report:boolean) {
     const key = report ? id.replace('report:','') : 'finance-item:'+id;
@@ -66,9 +82,14 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
     const parts=previous.split(':');parts[index]=value;
     setRecords(records.map(record=>record===previous?parts.join(':'):record));
   }
+  function setBalance(id:string,value:string|null) {
+    const prefix=publishedBalance+id+':';
+    const remaining=records.filter(record=>!record.startsWith(prefix));
+    setRecords(value===null ? remaining : [...remaining,prefix+value]);
+  }
   return <section className="fc-connection" aria-label="Finance Core connection">
     <details className="fc-setup" open={!catalog}>
-      <summary>Connection setup<Help label="Private connection" text={`The matching Host installs the pinned reader 1.12.0 / FC API 3.12.0. Import the complete FC configuration from ${codexReview?'a local file':'the clipboard or a local file'}. The token stays out of this page and Chat. A failed import preserves the previous connection.`}/></summary>
+      <summary>Connection setup<Help label="Private connection" text={`The matching Host installs the pinned reader 1.13.0 / FC API 3.13.0. Import the complete FC configuration from ${codexReview?'a local file':'the clipboard or a local file'}. The token stays out of this page and Chat. A failed import preserves the previous connection.`}/></summary>
       <ol className="connect-steps">
         <li>In FC: <strong>Settings → Connect FRAG</strong>. {codexReview?'Choose an existing private configuration file in the native file dialog. Never paste it in Codex.':'Copy FRAG configuration.'}</li>
         <li><button type="button" disabled={busy} onClick={()=>void perform('fc-connection-open',{})}>Import connection…</button> Then select and save the FRAG scope.</li>
@@ -95,7 +116,7 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
         {kinds.length>1 && <div className="toolbar fc-kind-filters" role="group" aria-label="Item type">
           {['all',...kinds].map(value=><button type="button" className="filter-chip" key={value} aria-pressed={activeKind===value} onClick={()=>setKind(value)}>{value==='all' ? 'All' : kindLabels[value] ?? value}</button>)}
         </div>}
-        <p className="muted fc-selection-policy">New items stay unselected. Reports need exact dates; Portfolio Reviews need individual approval in FC and here. Each call reads at most 10 records; oversized whole evidence refuses.</p>
+        <p className="muted fc-selection-policy">New items stay unselected. Reports need exact dates; Portfolio Reviews need individual approval in FC and here. For a published Living balance, use an explicitly selected FC account and approve its exact date here. Each call reads at most 10 records; oversized whole evidence refuses.</p>
         {catalog.items.some(item=>item.kind==='report') && <p className="notice fc-report-scope">Reports include their named aggregate scope, not just checked accounts.</p>}
         {(['living','investment','vault'] as const).map(segment=>{
           const items=matchingItems.filter(item=>(item.segment ?? 'vault')===segment);
@@ -105,8 +126,15 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
           const report=item.kind==='report', key=item.id.replace('report:','');
           const current=selectedRecord(item);
           const checked=current!==undefined;
-          return <div className={`fc-item${checked ? ' is-selected' : ''}`} key={item.id}>
+          const balance=balanceRecord(item.id);
+          return <div className={`fc-item${checked || balance!==undefined ? ' is-selected' : ''}`} key={item.id}>
             <label className="check"><input type="checkbox" disabled={busy || (!checked && records.length>=500)} checked={checked} onChange={e=>toggle(item.id,e.target.checked,report)}/><span>{item.label}<small className="fc-item-kind">{item.kind}{report ? ' · named aggregate scope' : ''}</small></span></label>
+            {(balance!==undefined || exactBalanceGrant(item,catalog.readGrant)) && <div className="fc-report-dates">
+              <label className="check"><input type="checkbox" aria-label={`Published Living balance for ${item.label}`} checked={balance!==undefined}
+                disabled={busy || (balance===undefined && records.length>=500)} onChange={e=>setBalance(item.id,e.target.checked?'':null)}/>Published Living balance</label>
+              {balance!==undefined && <label>Exact published date<input required type="date" aria-label={`Exact published date for ${item.label}`}
+                disabled={busy} value={balance.split(':')[3] ?? ''} onChange={e=>setBalance(item.id,e.target.value)}/></label>}
+            </div>}
             {report && checked && <div className="fc-report-dates">
               {key==='monthly-review' ? <label>Final completed month<input required type="month" value={current!.split(':')[1] || ''} disabled={busy} onChange={e=>date(key,1,e.target.value)}/></label>
                 : <label>{key==='month-to-date' ? 'Cutoff date' : 'Balances as of'}<input required type="date" value={current!.split(':')[1] || ''} disabled={busy} onChange={e=>date(key,1,e.target.value)}/></label>}

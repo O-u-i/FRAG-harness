@@ -5,7 +5,7 @@ from frag_api.request_spec import fingerprint
 from frag_api.services.evidence_tools import omit_evidence
 
 def pytest_addoption(parser):
-    parser.addoption('--fc-archive', default=None, help='Optional local official FC 1.12.0 archive for synthetic compatibility checks.')
+    parser.addoption('--fc-archive', default=None, help='Optional local pinned official FC archive for synthetic compatibility checks.')
     parser.addoption('--legacy-host', default=None, help='Optional retained FRAG 1.13.0 Host for disabled-plan rollback checks.')
 
 @pytest.fixture

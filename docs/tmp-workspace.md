@@ -28,7 +28,7 @@ $fragTask = pwsh -NoProfile -File ./scripts/maintain-tmp.ps1 -NewRun backend-tes
 pwsh -NoProfile -File ./scripts/maintain-tmp.ps1 -CloseRun $fragTask
 ```
 
-`run.json` records an ISO timestamp with timezone, purpose, owner process and lifecycle. `-Disposable` explicitly declares that contents can be regenerated and contain no unique evidence. Omit it for a browser profile or unarchived review material. `closed` only means work has ended; it is not a successful-test or human-acceptance claim. Pass `-OwnerProcessId` when creating a run for another process. Closing a run is an explicit action.
+`run.json` records an ISO timestamp with timezone, purpose, owner process and lifecycle. `-Disposable` explicitly declares that contents can be regenerated and contain no unique evidence. Omit it for a browser profile or unarchived review material. `closed` only means work has ended; it is not a successful-test or human-acceptance claim. Pass `-OwnerProcessId` when creating a run for another process. Pass `-ReserveMiB` with `-NewRun` to check anticipated workspace usage against the same ceiling before allocating. Closing a run is an explicit action.
 
 `npm run test:python` and bridge tests use this allocator automatically. Backend tests use the previously installed locked environment without dependency synchronization, disable pytest's repository cache and use a run-local base directory. Bridge tests keep per-case fixtures inside two named suite directories. The normal packaging build and dependency caches use the fixed exceptions above. Run `pwsh -NoProfile -File scripts/maintain-tmp.test.ps1` to verify allocation, expiry, protected-state and path/capacity guards with synthetic fixtures.
 

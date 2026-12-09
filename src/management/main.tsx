@@ -12,6 +12,7 @@ import { defaultPreferences, normalizePreferences, type Preferences } from './pr
 import { LocationsPanel } from './locations';
 import { OperationResult } from './operation-result';
 import { ReviewPanel } from './review';
+import { BrandMark } from './brand-mark';
 
 type Source = {id:string;kind:'local'|'fc';root:string|null;excludedPaths:string[];includedPaths?:string[]|null;enabled:boolean;approved:true;revision:number;selectedMemory:{memoryId:string;version:number}[];confirmedPlans?:{relativePath:string;revision:string}[];fcSelection?:FcSelection|null};
 type Overview = {version:string;sources:Source[];runs:Run[];memory:Memory[];fcState:string;workflowReceipts:WorkflowReceipt[]};
@@ -93,7 +94,7 @@ function App() {
   const sourceDirty=JSON.stringify(source)!==JSON.stringify(data?.sources.find(value=>value.id===source.id));
   const filteredRuns=data?.runs.filter(run=>(runStatus==='all'||run.status===runStatus) && [run.id,run.tool,run.sourceId??''].some(text=>text.toLowerCase().includes(runQuery.toLowerCase())))??[];
   return <main className="app-shell">
-    <header className="app-header"><div className="brand"><span className="brand-mark" aria-hidden="true">f</span><div><h1>FRAG <span>1.16.0</span></h1><p className="muted">Local evidence, on your terms</p></div></div>
+    <header className="app-header"><div className="brand"><BrandMark/><div><h1>FRAG <span>1.16.0</span></h1><p className="muted">Local evidence, on your terms</p></div></div>
       <div className="toolbar header-actions">
         <button className="icon-button" title="Toggle dark / light theme" aria-label="Toggle dark / light theme" onClick={()=>changePreference('theme',(preferences.theme==='living'||preferences.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches)?'dracula':'living')}><Icon name={preferences.theme==='living'?'moon':'sun'}/></button>
         <button className="icon-button" aria-label="Appearance and preferences" title="Appearance and preferences" aria-expanded={appearance} aria-controls="appearance-panel" onClick={()=>setAppearance(!appearance)}><Icon name="sliders"/></button>

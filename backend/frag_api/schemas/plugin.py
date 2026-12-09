@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 PLUGIN_ID_PATTERN = r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
 FC_ITEM_PATTERN = r"(?:(?:account|asset|plan|arrangement|transfer):[a-f0-9]{32}|portfolio-review:[a-f0-9]{64})"
 FC_REPORT_PATTERN = r"(?:monthly-review|month-to-date|economic-evidence)"
+PUBLISHED_LIVING_BALANCE = 'published-living-balance:'
 
 
 def integer_protocol(value):

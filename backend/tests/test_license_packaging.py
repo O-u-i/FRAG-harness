@@ -48,13 +48,14 @@ def test_mit_metadata_and_package_notices(tmp_path):
                  'integrations/vscode/bridge/host-launcher.cjs',
                  'integrations/vscode/bridge/tool-result.cjs',
                  'integrations/vscode/bridge/evidence-preview.cjs',
+                 'integrations/vscode/bridge/frag-mark.png',
                  'integrations/vscode/bridge/README.md',
                  *['backend/frag_api/' + name for name in sorted(sample_modules)]]:
         write(name, (ROOT / name).read_bytes())
     reader = tmp_path / 'synthetic-reader.zip'
     reader.write_bytes(b'synthetic reader fixture; no financial records')
     write('backend/frag_api/fc_reader.py',
-          f'FC_ARCHIVE_SHA256 = "{sha256(reader.read_bytes()).hexdigest()}"\n')
+          f'FC_VERSION = "1.13.0"\nFC_ARCHIVE_SHA256 = "{sha256(reader.read_bytes()).hexdigest()}"\n')
     locked = {'packages': {}}
     for name in ['react', 'react-dom', 'scheduler']:
         locked['packages']['node_modules/' + name] = {'version': '0.0.0'}
@@ -77,11 +78,11 @@ def test_mit_metadata_and_package_notices(tmp_path):
             ROOT / 'integrations/finance-core-LICENSE.txt').read_bytes()
         assert host.read('resources/licenses/Dracula-LICENSE.txt') == (
             ROOT / 'integrations/dracula-LICENSE.txt').read_bytes()
-        assert 'Finance Core official reader 1.12.0: MIT' in host.read(
+        assert 'Finance Core official reader 1.13.0: MIT' in host.read(
             'resources/licenses/THIRD_PARTY_NOTICES.txt').decode()
         assert 'Dracula palette: MIT' in host.read(
             'resources/licenses/THIRD_PARTY_NOTICES.txt').decode()
-        assert host.read('resources/finance-core/finance-core-frag-plugin-v1.12.0.zip') == reader.read_bytes()
+        assert host.read('resources/finance-core/finance-core-frag-plugin-v1.13.0.zip') == reader.read_bytes()
         for name in ['react', 'react-dom', 'scheduler']:
             assert host.read(f'resources/licenses/{name}-LICENSE.txt') == (
                 root / f'node_modules/{name}/LICENSE').read_bytes()

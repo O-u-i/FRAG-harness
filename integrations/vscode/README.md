@@ -1,33 +1,63 @@
-# VS Code setup · FRAG 1.16.0
+# VS Code rollback · FRAG 1.16.0
+
+**Archived integration.** FRAG 1.16.0 is the final retained VS Code build.
+There are no VS Code-specific releases or updates after this version. For
+new projects, use [Windows Codex](../codex/README.md). To build from the last
+VS Code-first source snapshot, see the [compatibility table and source tag](../../README.md#host-compatibility).
 
 Use the **main VS Code window, native Local Agent**. Keep working native model/provider configuration; do not launch a FRAG Remote Host or replace the model manager.
 
 ## Installation
 
-Follow [First install](../../README.md#first-install) for the PowerShell 7 commands, matching packages, native model check and source authorization. Extract `frag-host-1.16.0.zip` and run its `install-host.ps1` with Python 3.12 and `uv` available. The installer creates a new versioned directory, never overwriting old installations. `uv sync --frozen` initializes locked dependencies; Python/wheels are not bundled.
+Use Windows, VS Code 1.140+, PowerShell 7, Git, `uv`, Python 3.12, and a
+tool-capable native model. Obtain `frag-host-1.16.0.zip`,
+`frag-bridge-1.16.0.vsix` and `receipt-1.16.0.json` from the same build
+and compare both SHA-256 hashes with the receipt. To install the Host
+from Downloads, run in PowerShell 7:
 
-Install matching `frag-bridge-1.16.0.vsix` using **Extensions: Install from VSIX**. Open one trusted local folder. Set `frag.hostInstallation` if needed; default installation is `%LOCALAPPDATA%/FRAG/host/1.16.0`.
+```powershell
+$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.16.0.zip'
+$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.16.0'
+Expand-Archive -LiteralPath $Zip -DestinationPath $Bundle
+pwsh -NoProfile -File (Join-Path $Bundle 'install-host.ps1')
+```
+
+The installer will not overwrite an existing Host. It initializes locked
+dependencies; Python and wheels are not bundled. Use
+**Extensions: Install from VSIX** to install the matching package in the
+main VS Code window, then **Developer: Reload Window**. Open one trusted
+local folder. Leave `frag.hostInstallation` unset for the default
+`%LOCALAPPDATA%/FRAG/host/1.16.0`; an explicit old path overrides it.
+Select **Local → Agent** and try ordinary chat with FRAG tools disabled first.
 
 Run **FRAG: Open Settings**, approve a directory/exclusions, save, then explicitly **Build / Refresh index**. Opening a project never automatically indexes or sends evidence. Enable `frag_search`, `frag_read` and optional `frag_fc_read` in the native tools picker. Source ID `kb` is the default; mention other Settings IDs explicitly.
 
 ## Private state
 
 The default is VS Code extension global storage, partitioned as `projects/<project-hash>/`.
+In standard Windows VS Code this is usually
+`%APPDATA%/Code/User/globalStorage/frag-local.frag-bridge/projects/<project-hash>/`.
 **FRAG: Open Private State Folder** opens the exact project directory in Explorer.
 For a different local disk/folder, use the machine-scoped **User Setting**
 `frag.privateStateRoot`; the project hash is still appended. Stop the backend,
 change the setting and reload. No automatic migration or deletion occurs, and an
 empty root has no previous approvals/history. Keep state private, outside Git,
-source and Host folders, without network shares or links. [Default path, privacy
-and migration boundaries](../../README.md#private-state-and-location).
+source and Host folders, without network shares or links. Keep the original project
+path, VS Code instance and profile when rolling back. Do not use the Codex private
+root or merge the two stores.
 
 ## Optional Finance Core
 
-The Host bundles reader 1.12.0 for FC API 3.12.0. In FC **Settings → Read-only connections**, create a connection for one Vault and **Copy FRAG configuration**. Run **FRAG: Connect Finance Core** and import it from the clipboard or a local FC auth file. After validation, select the smaller FRAG subset and **Save authorization**. No separate reader install, Workspace-ID lookup or JSON editing. [Connection and factual-Run guide](../../docs/finance-core-plugin-handoff.md).
+The Host bundles reader 1.13.0 for FC API 3.13.0. In FC **Settings → Read-only connections**, create a connection for one Vault and **Copy FRAG configuration**. Run **FRAG: Connect Finance Core** and import it from the clipboard or a local FC auth file. After validation, select the smaller FRAG subset and **Save authorization**. For an exact published Living balance, the FC grant must include the selected Living account and FRAG authorization must separately include its exact nonfuture date. No separate reader install, Workspace-ID lookup or JSON editing. [Connection and factual-Run guide](../../docs/finance-core-plugin-handoff.md).
 
 ## Upgrade from 1.11.x or later native-tool versions
 
-Use the [upgrade checklist](../../README.md#update): stop the owned backend, preserve private state, install the exact matching Host/VSIX, review any explicit `frag.hostInstallation`, and reload the same instance/profile. A native-tool upgrade does not require a new model provider or API key. Existing approved sources stay subject to current revision/index/Memory checks; do not blindly erase and recreate them. Verify ordinary chat before testing evidence tools.
+To restore or upgrade to the archived 1.16.0 pair, stop the owned backend
+with **FRAG: Stop Evidence Backend**, back up private state outside Git,
+install the matching Host/VSIX, check any explicit `frag.hostInstallation`,
+and reload the same instance/profile. Keep the old Host and model settings.
+Verify ordinary chat before testing evidence tools. Existing approved
+sources stay subject to revision, index and Memory checks.
 
 ## Upgrade from 1.10.x
 
@@ -41,7 +71,12 @@ Back up unique private state before upgrading. **FRAG: Open Private State Folder
 
 ## Daily use and troubleshooting
 
-Use [Daily use and safety](../../README.md#daily-use-and-safety); there is no daily installation script. Ask the native Agent to use evidence when useful; tool choice is not a Send hook. Approve each exact payload after checking the native model/provider. Refresh changed sources manually. Inspect finalized packs in Runs. Write/edit/review/promote Memory yourself, then pin its active version in Settings; edits invalidate old pins.
+No daily installation script is needed. Ask the native Agent to use
+evidence when useful; tool choice is not a Send hook. In the **FRAG ·
+Review evidence** tab, approve each exact payload after checking the
+native model/provider. Refresh changed sources manually. Inspect
+finalized packs in Runs. Review and promote Memory yourself, then pin its
+active version in Settings; edits invalidate old pins.
 
 **FRAG: Stop Evidence Backend** stops this window's owned process only. No tool calls are replayed. Dashboard/writes use **FRAG: Open Finance Core UI**; set `frag.financeCoreUI` to the standalone credential-free loopback URL.
 
@@ -61,7 +96,7 @@ Use [Daily use and safety](../../README.md#daily-use-and-safety); there is no da
 | Tool token budget too small | Reduce selected Memory/evidence or use sufficient native budget; Memory is not silently discarded. |
 | Responses replies once, then returns `400` / `invalid_request` | First-turn authentication does not establish continuation support. A generic `400` is inconclusive: distinguish a plain second turn from a tool request, then see the stateless diagnosis below. Do not reinstall or reindex FRAG to repair a native request rejection. |
 | Legacy Run cannot continue | Expected: old runners are removed. Start new native work. |
-| FC unavailable | Verify FC API 3.12.0, the one-Vault read grant and saved FRAG subset. Use **Check saved connection** to reload catalog metadata, or **Import connection…** again if the configuration changed. No report is read by either action. |
+| FC unavailable | Verify FC API 3.13.0, the one-Vault read grant and saved FRAG subset. Use **Check saved connection** to reload catalog metadata, or **Import connection…** again if the configuration changed. No report is read by either action. |
 | `FC_ARTIFACT_OR_CONFIG_INVALID` | Check matching reader/Host, FC health and grant, plus the project's `fc.env` metadata/ACLs, not the secret. Even an empty config must be private. Import validates before replacing the old file; nonprivate files and links require separate repair. Do not delete project state or grant broad access. |
 | `REVISION_CONFLICT` after changing FC or its grant | Check the saved connection again, review the current catalog and reapprove the subset. Do not reuse the old preview or assume missing items are zero. |
 | Tool refuses on token budget | Request fewer records/evidence IDs or lower `topK`. If a positive `frag.evidenceMaxTokens` has no native tokenizer, change that setting deliberately or use a host call that supplies one. Required evidence is never trimmed. |

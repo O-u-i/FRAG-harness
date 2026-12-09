@@ -20,6 +20,9 @@ for(const path of ['README.md','integrations/vscode/README.md','integrations/vsc
  const refs=[...read(path).matchAll(/frag-(?:host|bridge)-(\d+\.\d+\.\d+)\.(?:zip|vsix)/g)];
  checks[path+' examples']=refs.every(m=>m[1]===version);
 }
+for(const path of ['README.md','integrations/codex/README.md']) {
+ checks[path+' Codex installer']=read(path).includes(`-PackageDir .\\packages\\v${version} -DesktopShortcut`);
+}
 const bad=Object.entries(checks).filter(([,ok])=>!ok).map(([label])=>label);
 if(bad.length) throw new Error('Version mismatch: '+bad.join(', '));
 console.log(`Version surfaces synchronized: ${version}.`);

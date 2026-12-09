@@ -13,8 +13,7 @@ const maintain = (...args) => execFileSync('pwsh', ['-NoProfile', '-File', maint
 });
 
 test('Vite serves public UI only and refuses private/outside paths and query bypasses', { timeout: 120_000 }, async t => {
-  const inventory = JSON.parse(maintain());
-  assert.equal(inventory.aboveCeiling, false, 'Temporary storage must be below the policy ceiling.');
+  // Allocation already scans .tmp and enforces its capacity ceiling.
   const run = maintain('-NewRun', 'dev-server-boundary', '-Disposable', '-OwnerProcessId', String(process.pid)).trim();
   t.diagnostic(`Synthetic fixtures: ${run}`);
   let server;

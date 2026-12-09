@@ -8,7 +8,8 @@ from uuid import uuid4
 from frag_api.errors import PolicyRejectedError, RuntimeConflictError
 from frag_api.fc_connection import authorized_records
 from frag_api.request_spec import canonical_json, fingerprint
-from frag_api.schemas.native import ToolRun, ConfirmedPlan
+from frag_api.schemas.native import ToolRun, ConfirmedPlan, FcInput
+from frag_api.schemas.plugin import PUBLISHED_LIVING_BALANCE
 from frag_api.schemas.governance import SourceBinding, SourceIdentity
 from frag_api.services.memory_service import MemoryService
 from frag_api.services.source_index import SourceIndex
@@ -107,6 +108,14 @@ class EvidenceTools:
         profile = self.profile("finance-core")
         fc, options, allowed = self.fc_access(profile)
         scope_revision = fingerprint(options)
+        if request.operation == "published_balance":
+            matches = [record for record, item in allowed.items() if record.startswith(PUBLISHED_LIVING_BALANCE)
+                       and record.endswith(':' + request.observed_date)
+                       and item['accountLabel'].casefold() == request.account.strip().casefold()]
+            if len(matches) != 1:
+                raise PolicyRejectedError()
+            # Normalize to the same record-bound review, revision checks and handoff as an ID read.
+            request = FcInput(operation="read", workspaceId=fc.workspace_id, recordIds=matches)
         if request.operation == "list":
             query = request.query.casefold().split()
             matching = [{"id": record, "label": item["label"], "kind": item["kind"], "segment": item["segment"]}

@@ -4,6 +4,7 @@ from pydantic import Field, model_validator, field_validator
 from frag_api.schemas.context_source import ApiModel
 from frag_api.schemas.governance import SourceBinding
 from frag_api.schemas.memory import MemorySelection
+from frag_api.schemas.plugin import PUBLISHED_LIVING_BALANCE
 
 
 class ConfirmedPlan(ApiModel):
@@ -32,6 +33,9 @@ class FcSelection(ApiModel):
     def distinct_records(cls, values):
         if len(set(values)) != len(values) or any(len(value) > 128 for value in values):
             raise ValueError('Select distinct bounded financial records.')
+        balance_accounts = [value.rsplit(':', 1)[0] for value in values if value.startswith(PUBLISHED_LIVING_BALANCE)]
+        if len(balance_accounts) != len(set(balance_accounts)):
+            raise ValueError('Select one published Living balance date per account.')
         return values
 
 
@@ -91,15 +95,24 @@ class ReadInput(ApiModel):
 
 
 class FcInput(ApiModel):
-    operation: Literal["list", "read"]
+    operation: Literal["list", "read", "published_balance"]
     workspace_id: str | None = Field(default=None, alias="workspaceId", pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     record_ids: list[str] = Field(default_factory=list, alias="recordIds", max_length=10)
     query: str = Field(default="", max_length=200)
     kind: Literal["account", "asset", "plan", "arrangement", "transfer", "report", "portfolio-review"] | None = None
     page: int = Field(default=1, ge=1, le=50, strict=True)
+    account: str | None = Field(default=None, max_length=120)
+    observed_date: str | None = Field(default=None, alias='observedDate', pattern=r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
 
     @model_validator(mode="after")
     def bounded_read(self):
+        if self.operation == "published_balance":
+            if (not self.account or not self.account.strip() or not self.observed_date or self.query or self.workspace_id
+                    or self.record_ids or self.kind is not None or self.page != 1):
+                raise ValueError("Published balance requires only an exact account name and observed date.")
+            return self
+        if self.account is not None or self.observed_date is not None:
+            raise ValueError("Account and date are only valid for a published balance.")
         if self.operation == "list" and (self.workspace_id or self.record_ids):
             raise ValueError("Discovery does not accept a selected record request.")
         if self.operation == "read" and (

@@ -8,6 +8,10 @@ returned by that completed Search. For a whole plan, use `requireCompletePlan`
 only after the user has independently confirmed that document in FRAG.
 For Finance Core, use `frag_fc_read` if enabled. A list identifies allowed
 records; a successful read is needed for a factual answer.
+For a published Living balance, call `frag_fc_read` once with
+`operation: "published_balance"`, the exact FC `account` name and
+`observedDate: "YYYY-MM-DD"`. Do not fall back to another date or another
+kind of balance when the exact record is missing or not approved.
 
 The tool call waits for the exact JSON to be reviewed in the separate
 FRAG Review window. A tool approval in Codex is not a FRAG evidence approval.

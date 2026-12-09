@@ -1,16 +1,21 @@
 // The WebView has no URL-based management endpoint, host objects, or file access.
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 internal sealed class ReviewWindow : Form
 {
@@ -21,6 +26,8 @@ internal sealed class ReviewWindow : Form
     private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
     private readonly string[] args;
     private readonly string install;
+    private readonly string instanceKey;
+    private readonly int activationMessage;
     private readonly Label cover = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "Starting FRAG Review…" };
     private Process host;
     private bool stopping;
@@ -34,10 +41,23 @@ internal sealed class ReviewWindow : Form
         "ui-preferences-read", "ui-preferences-save", "review-queue", "review-preview", "review-decision"
     };
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
+    private delegate bool WindowVisitor(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(WindowVisitor visitor, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint RegisterWindowMessage(string name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetProp(IntPtr window, string name, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetProp(IntPtr window, string name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr RemoveProp(IntPtr window, string name);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint processId);
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
     [STAThread]
     private static void Main(string[] args)
@@ -48,12 +68,64 @@ internal sealed class ReviewWindow : Form
             MessageBox.Show("Start FRAG Review with the project launcher.", "FRAG Review");
             return;
         }
-        Application.Run(new ReviewWindow(args));
+        try {
+            string key = InstanceKey(args[0], args[1]);
+            int message = (int)RegisterWindowMessage(key);
+            if (message == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+            using (var instance = new Mutex(false, "Local\\" + key)) {
+                bool owned;
+                try { owned = instance.WaitOne(0); }
+                catch (AbandonedMutexException) { owned = true; }
+                if (!owned) {
+                    if (!ActivateExisting(key, message))
+                        MessageBox.Show("FRAG Review is starting or not responding. Try opening it again in a moment.", "FRAG Review");
+                    return;
+                }
+                try {
+                    using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+                    using (var window = new ReviewWindow(args, key, message) { Icon = icon })
+                        Application.Run(window);
+                } finally { instance.ReleaseMutex(); }
+            }
+        } catch (Exception) {
+            MessageBox.Show("FRAG Review could not start. Check the matching Host and project launcher.", "FRAG Review");
+        }
     }
 
-    private ReviewWindow(string[] args)
+    private static string InstanceKey(string project, string privateRoot)
+    {
+        // Match the Host's state identity, not the executable or an install version.
+        string state = Path.GetFullPath(project).TrimEnd('\\', '/').ToUpperInvariant() + "\0"
+            + Path.GetFullPath(privateRoot).TrimEnd('\\', '/').ToUpperInvariant();
+        using (var sha = SHA256.Create())
+            return "FRAG.Review." + BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(state))).Replace("-", "");
+    }
+
+    private static bool ActivateExisting(string key, int message)
+    {
+        // A fast second launch can arrive before the first form has an HWND.
+        for (int attempt = 0; attempt < 40; attempt++) {
+            IntPtr target = IntPtr.Zero;
+            EnumWindows((window, data) => {
+                if (GetProp(window, key) == IntPtr.Zero) return true;
+                target = window;
+                return false;
+            }, IntPtr.Zero);
+            uint pid;
+            if (target != IntPtr.Zero && GetWindowThreadProcessId(target, out pid) != 0) {
+                AllowSetForegroundWindow(pid);
+                if (PostMessage(target, message, IntPtr.Zero, IntPtr.Zero)) return true;
+            }
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
+    private ReviewWindow(string[] args, string key, int message)
     {
         this.args = args;
+        instanceKey = key;
+        activationMessage = message;
         install = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", ".."));
         Text = "FRAG Review";
         Size = new Size(980, 850);
@@ -65,14 +137,28 @@ internal sealed class ReviewWindow : Form
         Shown += async (sender, e) => await Start();
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!SetProp(Handle, instanceKey, new IntPtr(1)))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == activationMessage && activationMessage != 0) {
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            return;
+        }
+        if (message.Msg == 0x0082 && instanceKey != null) // WM_NCDESTROY
+            RemoveProp(message.HWnd, instanceKey);
+        base.WndProc(ref message);
+    }
+
     private async Task Start()
     {
         try {
-            uint affinity;
-            if (!SetWindowDisplayAffinity(Handle, 0x11) || !GetWindowDisplayAffinity(Handle, out affinity) || affinity != 0x11) {
-                Fail("The operating system could not exclude this window from supported capture APIs.");
-                return;
-            }
             var python = Path.Combine(install, "backend", ".venv", "Scripts", "python.exe");
             var arguments = "-I -B -X utf8 -m frag_api.codex_host --workspace " + Quote(args[0])
                 + " --private-root " + Quote(args[1]) + " --installation " + Quote(install)
@@ -165,9 +251,7 @@ internal sealed class ReviewWindow : Form
             var action = (string)request["action"];
             if (!Actions.Contains(action)) throw new InvalidOperationException();
             if (action == "fc-connection-open") {
-                uint affinity;
-                if (args.Length != 4 || fileDialogOpen || !GetWindowDisplayAffinity(Handle, out affinity)
-                        || affinity != 0x11 || ((Dictionary<string, object>)request["body"]).Count != 0)
+                if (args.Length != 4 || fileDialogOpen || ((Dictionary<string, object>)request["body"]).Count != 0)
                     throw new InvalidOperationException();
                 using (var file = new OpenFileDialog { Title = "Choose existing private FC configuration",
                         Filter = "FC configuration (*.env;*.txt)|*.env;*.txt|All files (*.*)|*.*",
@@ -208,9 +292,9 @@ internal sealed class ReviewWindow : Form
             view.CoreWebView2.PostWebMessageAsJson(jsonMessage);
     }
 
-    private void Fail(string reason = "Check the matching Host, WebView2 Runtime and single project instance.")
+    private void Fail()
     {
-        cover.Text = "FRAG Review is unavailable.\n" + reason;
+        cover.Text = "FRAG Review is unavailable.\nCheck the matching Host, WebView2 Runtime and single project instance.";
         cover.Visible = true;
         cover.BringToFront();
         StopHost();

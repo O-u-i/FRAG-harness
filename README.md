@@ -1,88 +1,104 @@
 # FRAG-harness 1.16.0
 
-A **local evidence harness for Codex and VS Code**: read-only tools for
-authorized sources, bounded evidence packs, tool Runs and human-reviewed Memory.
-The native host owns chat and models; FRAG is not a separate chat app or agent
-runtime. The Windows Codex integration is an acceptance candidate; the
-existing VS Code host is retained until explicit cutover.
+<img src="docs/images/frag-logo.png" alt="FRAG-harness logo: glowing gold fragments and the FRAGMENTS wordmark on black" width="208">
+
+A **local evidence harness for Windows Codex**. Codex runs the chat and
+chooses the model; FRAG searches authorized sources and shows you the exact
+evidence before a tool sends it back to the chat. FRAG also keeps Runs and
+human-reviewed Memory. It does not run a separate chat or manage model credentials.
 
 [![Original code: MIT](https://img.shields.io/badge/original_code-MIT-blue.svg)](LICENSE)
 [![GitHub repository](https://img.shields.io/badge/GitHub-FRAG--harness-181717?logo=github)](https://github.com/O-u-i/FRAG-harness)
 
+[Quick start](#first-install) · [First search](#usage) · [VS Code rollback](integrations/vscode/README.md)
+
 [Issues](https://github.com/O-u-i/FRAG-harness/issues) · [Pull requests](https://github.com/O-u-i/FRAG-harness/pulls)
+
+## Host compatibility
+
+| Host | FRAG version | Status |
+| --- | --- | --- |
+| Windows Codex desktop | `v1.16.0` | Primary integration for new development. The desktop build is an acceptance candidate; start with synthetic files. |
+| VS Code native Local Agent | `v1.16.0` | Final retained rollback build. Use the [matching 1.16.0 Host and VSIX](integrations/vscode/README.md) from the same local build. |
+| VS Code native Local Agent | `v1.15.0` | Last VS Code-first source snapshot: [vscode-v1.15.0](https://github.com/O-u-i/FRAG-harness/tree/vscode-v1.15.0). It does not include the matching Host ZIP and VSIX; see the tagged README for build instructions. |
+
+VS Code-specific development, releases, and documentation updates end after
+`v1.16.0`. The adapter code and rollback guide remain available. Retirement
+does not uninstall VS Code, move its data, or waive the
+[Codex desktop acceptance gate](integrations/codex/README.md#windows-desktop-gate).
 
 ## Features
 
 - Search and read explicitly authorized local sources with revision-bound evidence.
 - Review the exact evidence before handoff, inspect completed Runs and pin human-reviewed Memory.
-- Optionally answer factual questions with approved Finance Core account, report and Portfolio Review evidence.
+- Optionally answer factual questions with approved Finance Core account,
+  exact-date published Living balance, report and Portfolio Review evidence.
 
-FRAG reads existing files, whether real or supplied by another application. It
-does not create a synthetic workspace, write to Finance Core or run investment recommendations.
+FRAG reads existing files, including files supplied by another application.
+The Codex setup prepares an empty project configuration; FRAG does not
+generate sample evidence data, write to Finance Core or run investment recommendations.
 
 ## Stack
 
 | Layer | Technology |
 | --- | --- |
-| Desktop integration | Project-scoped Codex MCP `stdio`; retained VS Code Language Model Tools |
-| Management | React 19, TypeScript, Vite; FRAG Review (Windows WebView2) or VS Code Webview |
+| Desktop integration | Local Codex plugin with project-scoped MCP `stdio` |
+| Management | FRAG Review (Windows WebView2), React 19, TypeScript, Vite |
 | Local backend | Python 3.12, FastAPI, SQLite FTS5 |
-| Optional finance | Finance Core 3.13.0, API 3.12.0, exact-pinned official reader 1.12.0 (protocol 2) |
-
-## Windows Codex acceptance candidate
-
-See [dedicated project setup, acceptance and rollback](integrations/codex/README.md).
-Use the local plugin with the matching Host in a dedicated trusted project;
-do not activate it globally. Review approvals in the separate FRAG window.
-Codex starts with empty isolated state and does not import VS Code data.
-Do not attach real sources or retire VS Code until the desktop isolation,
-whole-payload and real-source acceptance gates pass.
+| Optional finance | Finance Core 3.14.0, API 3.13.0, exact-pinned official reader 1.13.0 (protocol 2) |
 
 ## First install
 
-The following instructions are for the retained **VS Code** integration.
-Requirements: Windows, VS Code 1.140+, Git, PowerShell 7 (`pwsh`), `uv`,
-Python 3.12 and a tool-capable native model.
+Use x64 Windows, the Codex desktop app with MXC, PowerShell 7.2+, Git, `uv`,
+Python 3.12, .NET Framework 4.8+, and Evergreen WebView2. See the
+[Windows setup guide](integrations/codex/README.md) for details.
 
-**Use a matching build:** [build the current source](#development), or use
-`frag-host-1.16.0.zip`, `frag-bridge-1.16.0.vsix` and `receipt-1.16.0.json`
-from the same build's local `packages/v1.16.0/` directory. These files are not
-included in a source checkout. A package is not proof of installation or
-human acceptance.
-
-1. Obtain the Host ZIP, VSIX and receipt from the same build. Compare both files' SHA-256 hashes with that receipt, then put the ZIP and VSIX in Downloads.
-2. In **PowerShell 7**, extract the Host and run its installer:
+[Build](#development) or obtain the matching Host ZIP, Codex plugin ZIP,
+rollback VSIX, and `SHA256SUMS` in `packages/v1.16.0/`. These unsigned
+packages are not included in a source checkout. Use the set from one trusted
+build. From the checkout root in a regular PowerShell window, run once:
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.16.0.zip'
-$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.16.0'
-Expand-Archive -LiteralPath $Zip -DestinationPath $Bundle
-pwsh -NoProfile -File (Join-Path $Bundle 'install-host.ps1')
+pwsh -NoProfile -File .\integrations\codex\Install-FRAG-Codex.ps1 `
+  -PackageDir .\packages\v1.16.0 -DesktopShortcut `
+  -InstallRoot "$env:LOCALAPPDATA\FRAG\codex\1.16.0"
 ```
 
-The installer creates `%LOCALAPPDATA%/FRAG/host/1.16.0` and initializes locked Python dependencies. It refuses existing targets: retain failed installations for inspection and choose a new extraction folder if needed. Use the extracted bundle's installer, not the source checkout's copy.
+If the desktop shortcut name is already in use, omit `-DesktopShortcut`
+and use the printed Review command.
 
-3. In the **main VS Code window**, open your project. Run **Extensions: Install from VSIX**, select the matching VSIX, then **Developer: Reload Window**. Leave `frag.hostInstallation` empty for the default Host; an explicit old path overrides it.
-4. Select **Local → Agent → your model**. Test ordinary chat with FRAG tools disabled first. Keep credentials in VS Code's native secure settings.
-5. Create the sample file in [Usage](#usage) outside FRAG, or choose an existing nonsecret file. Run **FRAG: Open Settings**, set its directory and file scope, **Save authorization**, then **Build / Refresh index**. No source is discovered or indexed automatically.
-6. Enable `frag_search` and `frag_read` in Chat's tools picker, then try the example below.
+1. In your existing Codex app, open and trust the printed **plugin project**.
+   Check for **FRAG (this project)** in Plugins and start a new local chat.
+   The generated `.codex/config.toml` enables FRAG only for that project; no
+   global plugin, Skill, API key, or SDK setup is required for FRAG.
+2. Open the **FRAG Review** shortcut or run the printed `Open-FRAG-Review.ps1`
+   command for that project. Wait for **Ready for FRAG calls** under
+   **Evidence review**. Keep Review open while calling FRAG tools.
 
-Saving a source permits preparation, not model handoff. Each result has a separate
-review. These controls do not sandbox the Agent's other tools.
+Already installed? [Prepare another project using the same Host](integrations/codex/README.md#prepare-another-project-with-the-same-host).
+The setup requires an empty project and new private state. Keep existing
+nonsecret files in a separate folder and authorize them in Review.
 
 ## Usage
 
-Before building the index, put a `demo.md` in a nonsecret folder with
-the sentence `The demo review happens on Friday.` Use source ID `kb`, then ask:
+1. Put `demo.md` in a separate, nonsecret folder with the sentence `The demo
+   review happens on Friday.` In Review, open **Settings → + Local source**.
+   Set **Source ID** to `kb`, enter the **Approved folder**, select **Only
+   exact files listed below**, and enter `demo.md`.
+2. Check the source confirmation, choose **Save authorization**, then
+   **Build / Refresh index**. No source is indexed automatically.
+3. In the local Codex chat, ask:
 
-> Use frag_search to find demo review in source kb. Use frag_read on the returned evidence, then answer: when does the demo review happen? Cite the evidence.
+   > Use `frag_search` to find “demo review” in source `kb`. Use `frag_read` on the returned evidence, then answer: when does the demo review happen? Cite the evidence.
 
-Review each exact payload in the **FRAG · Review evidence** tab. Confirm the
-model/provider in native Chat before approving it. If token fitting removes
-evidence, review the resulting payload again. **FRAG: Open Runs** shows
-completed Search and Read results. Check the native answer separately against
-the cited file and section.
+4. In Review under **Evidence review**, open the pending `frag_search` call.
+   Check the selected Codex model and the exact JSON, tick the confirmation,
+   and click **Approve exact handoff**. The original call continues. Review
+   and approve `frag_read` separately when it appears.
+
+**Save authorization** allows FRAG to prepare evidence; it does not send
+anything to the model. **Runs** shows what FRAG handed off, not whether the
+model used it. Check the answer against the cited file and section.
 
 ### Use a local portfolio as evidence
 
@@ -102,77 +118,42 @@ workflow; it does not grant access, alter the index or bypass payload review.
 
 ## Management
 
-Open **FRAG: Open Settings** for Sources, **Runs** for evidence and **Memory** for
-reviewed background. The appearance button controls theme, density, motion and
-visible Run count. **Check index** shows readiness and document/chunk counts for
-a saved local source. Developer JSON is optional; historical workflow receipts
-are read-only and separate from evidence Runs. See the [management guide](docs/management-ui.md).
+In **FRAG Review**, use **Settings** for Sources, **Runs** for completed
+tool results, and **Memory** for reviewed background. Use **Check index** to
+see readiness and document/chunk counts. The appearance button controls theme,
+density, motion and visible Run count. Historical workflow receipts are
+separate from evidence Runs. See the [management guide](docs/management-ui.md).
 
 ## FRAG runtime settings
 
 | FRAG control | What it does |
 | --- | --- |
 | Search and Read | SQLite FTS5 ranks keyword matches using BM25, keeps distinct parent sections, and returns bounded excerpts. Read expands only IDs from a completed Search. This is not embedding search or model-based compression. |
-| `frag.evidenceMaxTokens` | Machine-scoped User Setting, per tool result. `0` uses the native budget if available; otherwise only the byte limit applies. A positive integer requires the native tokenizer and uses the smaller of the two budgets. |
-| Pack limits and review | Up to 16 KiB of redacted JSON. Optional evidence can be omitted by ID; required evidence and selected applicable Memory stay whole or the call fails. Review before any token counting; changed bytes require a second approval. Closing, cancelling or timing out refuses the pending payload. |
-| Storage and Host | `frag.privateStateRoot` selects the private storage container and `frag.hostInstallation` selects the versioned backend. Use **Folders & storage** to see effective locations before changing them. |
+| Pack limits | Up to 16 KiB of redacted JSON. Optional entries may be omitted by ID. Required evidence, complete confirmed plans, and selected Memory stay whole or the call refuses. |
+| Approval | Approval applies to the exact payload of the original live tool call. Cancellation, expiry (up to five minutes), closing Review, or source changes can prevent delivery. An interrupted call is not replayed. |
+| Token limits | FRAG uses a byte limit in Codex, does not estimate tokens, and rejects a positive FRAG token cap without a native tokenizer. Codex controls its own context and output limits. |
 
-If a call reports `TOOL_TOKEN_BUDGET_REQUIRES_TOKENIZER`, that invocation did
-not provide a native tokenizer. Leave the cap at `0` if the 16 KiB byte limit
-is sufficient for your workflow.
-
-VS Code owns the model, provider, chat, tool policy, model context window,
-reasoning, cost and final output. FRAG cannot verify the current model/provider
-identity, block native Send, control the provider's retention or measure total
-chat usage. A completed Run means FRAG finalized that evidence, not that the
-host consumed it or that the model's answer is correct.
+Codex owns chat, the selected model/provider, other tool permissions, and
+the final answer. FRAG cannot identify the model on your behalf or control
+provider retention.
 
 ## Private state and location
 
-FRAG keeps source approvals, indexes, Runs, reviewed Memory, reader files and the
-optional secret `fc.env` **outside the source project and Host installation**.
-By default it uses VS Code's extension storage, with a separate
-`projects/<project-hash>/` directory for each canonical project path. On standard
-Windows VS Code this is usually:
-
-```text
-%APPDATA%/Code/User/globalStorage/frag-local.frag-bridge/projects/<project-hash>/
-```
-
-Portable builds and other VS Code editions/profiles may differ. Settings →
-**Folders & storage** shows the actual `runtime.sqlite3` and `rag/native` index
-directory. **FRAG: Open Private State Folder** opens the exact project directory
-in Explorer. The hash is an isolation key, not encryption.
-Keep the same project path, instance and profile to retain the default state;
-moving the source project changes its identity. Never commit or share this folder.
-
-### Choose a custom location
-
-In VS Code **User Settings**, search `@id:frag.privateStateRoot` and set **FRAG:
-Private State Root** to an absolute private local folder. This machine-scoped
-setting is not a project `.vscode/settings.json` value. FRAG appends
-`projects/<project-hash>/`; do not point it at an individual hash folder.
-Relative paths, UNC network paths, links/junctions and roots overlapping the project
-or Host are rejected. Use a local disk, not a mapped network drive or a shared,
-cloud-synced or Git-tracked folder.
-
-**Stop the backend before changing the setting, then reload the window.** Selecting
-a new root never moves, deletes or merges old state: an empty root starts with
-empty approvals, Runs and Memory. Back up the old state while stopped; preserving
-it at another location requires a separately reviewed offline migration. Clearing
-the setting returns to the original VS Code location. No storage setting changes
-native model credentials or the Finance Core Vault location.
+Each Codex project starts with empty private state, separate from the
+project directory and the Host. It holds source approvals, indexes, Runs,
+Memory and optional FC reader state. In Review, **Settings → Folders &
+storage** shows the effective locations. Keep private state and backups
+off Git and out of shared folders. Codex does not import VS Code state,
+approvals, Memory or credentials.
 
 ## Update
 
-Keep the **same project, VS Code instance and profile**.
-
-1. Locate private state with **FRAG: Open Private State Folder** and back up outside Git.
-2. Run **FRAG: Stop Evidence Backend**. Install the new matching Host/VSIX in a new versioned directory; keep the old Host for rollback.
-3. Clear or update explicit `frag.hostInstallation`, then reload the same window. Test ordinary chat, then Search/Read.
-4. Refresh changed indexes and reconfirm stale Memory pins only as required. For FC, check or import the connection and save a fresh FRAG subset. Never erase state or recreate working model keys as an upgrade step.
-
-[Legacy migration and troubleshooting](integrations/vscode/README.md).
+Use a separate versioned installation for a new build. Keep earlier
+installations and private state; do not point two installations at the same
+project database. To roll back to VS Code, first
+[disable FRAG in the Codex project](integrations/codex/README.md#cutover-and-rollback)
+and then use the retained Host, VSIX and original VS Code state. Do not
+merge or copy the two state stores.
 
 ## Repository structure
 
@@ -180,7 +161,7 @@ Keep the **same project, VS Code instance and profile**.
 backend/                 Python evidence API, Codex adapter, index, Runs and tests
 src/management/          Settings, Runs, Memory and evidence review
 integrations/codex/      Local plugin and native Windows review window
-integrations/vscode/     Extension, Host installer and setup guide
+integrations/vscode/     Retained VS Code adapter and shared Host installer
 scripts/                 Build, packaging and safety checks
 packages/v1.16.0/        Matching Host, local Codex plugin, rollback VSIX and checksums
 docs/                    Evidence contracts and architecture
@@ -192,30 +173,43 @@ Local verification notes, credentials, indexes, databases, private sources and t
 
 Run Finance Core separately. FC owns the Vault database, recorded facts and calculations.
 
-1. FC **Settings → Read-only connections → New connection**: select one Vault and read scope, then **Copy FRAG configuration**.
-2. VS Code **FRAG: Connect Finance Core**: choose **Import copied FC configuration** or **Choose local FC auth file…**. FRAG validates the connection and saves it privately; no manual ID/token entry.
-3. On the Finance Core page, verify the Vault and grant, select the FRAG subset, and **Save authorization**. No index build or separate reader installation.
+1. Add `-EnableFinanceCore` when preparing the Codex project. Core file search
+   does not need this switch. Use a synthetic connection until the desktop gate passes.
+2. In FC, create a one-Vault read-only connection. In **FRAG Review → Settings
+   → Finance Core → Connection setup**, use **Import connection…** to load the
+   complete configuration from a private local file. Do not paste it into Codex.
+3. Verify the Vault and grant, select the smaller FRAG subset, then
+   **Save authorization**. No index build or separate reader installation.
 
-Enable `frag_fc_read`. Ask for a named account's **recorded** balance as of the
-latest available observation, or for a specific approved investment review.
-The tool finds matches in the approved subset without fetching their details,
-then reads selected records. New items, missing balances and unapproved reports
-stay out. [Connection, scope and first factual Runs](docs/finance-core-plugin-handoff.md).
+Use `frag_fc_read` for a named account's recorded observations, an exact-date
+published Living balance, or a specifically approved Portfolio Review. A
+published balance requires an explicitly selected Living account in the FC
+grant and a separately approved, valid nonfuture date in FRAG. Approve each
+  tool payload in Review. Missing balances and unapproved reports are not
+  returned. See
+[Finance Core setup and the exact-date balance workflow](integrations/codex/README.md#optional-finance-core)
+and the [reader's coverage and limits](docs/finance-core-plugin-handoff.md).
 
 ## Daily use and safety
 
-- Open the same project/profile; the first command/tool starts the backend. Refresh changed sources manually.
-- Inspect **Runs** and manually review/promote/pin **Memory**. Use **FRAG: Stop Evidence Backend** or close its owning window to stop.
-- The authenticated loopback backend is not a public server. Do not expose it through port forwarding, reverse proxies or tunnels.
-- No automatic vault discovery/indexing/approval. Keep private state/backups outside Git and approve only the smallest required source scope.
+- Open the same Codex project and its matching Review launcher. If evidence
+  is missing, check the **Evidence review** queue and the source index before
+  retrying. Refresh changed sources manually.
+- Keep the generated restrictions for the dedicated project. Review is not
+  a boundary against another unrestricted process running as your Windows
+  user. Do not share, attach or automate the Review window. Use only synthetic
+  data until the [desktop gate](integrations/codex/README.md#windows-desktop-gate)
+  passes for your setup.
+- Review and promote Memory manually. No automatic source discovery, indexing,
+  or approval. Keep state outside Git and authorize the smallest source scope.
 - No financial writes, account reconstruction, production action recommendations or native chat capture.
 
-[Setup/troubleshooting](integrations/vscode/README.md) · [Plans as evidence](docs/confirmed-plan-evidence.md) · [Memory](docs/runtime-memory.md) · [Safety](docs/recommendation-safety.md) · [Acceptance](docs/manual-acceptance.md)
+[Codex setup and troubleshooting](integrations/codex/README.md) · [Plans as evidence](docs/confirmed-plan-evidence.md) · [Memory](docs/runtime-memory.md) · [Safety](docs/recommendation-safety.md) · [Archived VS Code guide](integrations/vscode/README.md)
 
 ## Development
 
-Use Node.js 22, npm and PowerShell 7 for development. Clone with Git (or
-download/extract the source and start from its repository root):
+Use Node.js 22, npm and PowerShell 7 for development. Start from a Git
+checkout:
 
 ```powershell
 git clone https://github.com/O-u-i/FRAG-harness.git
@@ -234,7 +228,7 @@ To build matching artifacts, obtain the exact FC reader archive and the
 the pinned archives. Use the Windows .NET Framework x64 compiler:
 
 ```powershell
-$Reader = Read-Host 'Path to the exact official finance-core-frag-plugin-v1.12.0.zip'
+$Reader = Read-Host 'Path to the exact official finance-core-frag-plugin-v1.13.0.zip'
 $Sdk = Read-Host 'Path to Microsoft.Web.WebView2.1.0.4370.26.nupkg'
 $Run = & ./scripts/maintain-tmp.ps1 -NewRun codex-review-build -Disposable
 try {
