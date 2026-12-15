@@ -23,8 +23,12 @@ def test_mit_metadata_and_package_notices(tmp_path):
 
     # Exercise the real packager with synthetic inputs, never a live FC service.
     package = runpy.run_path(str(ROOT / 'scripts/package-agents.py'))
-    retired_modules = {'services/review_artifact.py', 'services/review_workflow.py'}
-    assert retired_modules.isdisjoint(package['BACKEND'])
+    retired_modules = {'services/review_artifact.py', 'services/review_workflow.py',
+                       'services/recommendation_workflow.py', 'services/workflow_budget.py'}
+    shipped = {*package['BACKEND'], *package['CODEX_BACKEND']}
+    assert retired_modules.isdisjoint(shipped)
+    assert {'schemas/workflow.py', 'repositories/workflow_store.py'} <= shipped
+    assert all((ROOT / 'backend/frag_api' / module).is_file() for module in shipped)
     sample_modules = {'services/evidence_tools.py', 'schemas/workflow.py'}
     build = package['build']
     state = build.__globals__

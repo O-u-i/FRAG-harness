@@ -14,12 +14,14 @@ for ($i = 0; $i -lt $TestArguments.Count; $i++) {
 }
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $maintenance = Join-Path $PSScriptRoot 'maintain-tmp.ps1'
-$run = & $maintenance -NewRun backend-tests -Disposable -OwnerProcessId $PID
+$run = & $maintenance -NewRun backend-tests -Disposable -OwnerProcessId $PID -ReserveMiB 16
 $testExit = 1
 try {
     Push-Location (Join-Path $projectRoot 'backend')
     try {
-        & uv run --offline --no-sync --project . --cache-dir (Join-Path $projectRoot '.tmp/uv-cache') pytest -p no:cacheprovider --basetemp (Join-Path $run 'pytest') @pytestArguments
+        # This fresh run owns only synthetic fixtures. Keep failed cases for
+        # diagnosis; users can explicitly request -o tmp_path_retention_policy=all.
+        & uv run --offline --no-sync --project . --cache-dir (Join-Path $projectRoot '.tmp/uv-cache') pytest -p no:cacheprovider --basetemp (Join-Path $run 'pytest') -o tmp_path_retention_policy=failed @pytestArguments
         $testExit = $LASTEXITCODE
     } finally { Pop-Location }
 } finally {

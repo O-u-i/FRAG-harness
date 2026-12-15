@@ -89,6 +89,12 @@ test('Vite serves public UI only and refuses private/outside paths and query byp
       assert.equal(isFileServingAllowed(server.config, '/@fs/' + normalizePath(join(root, name))), false,
         `Root-level private/outside category must be denied: ${name}`);
     }
+    // Test deny rules inside an allowed tree, independent of the .tmp deny.
+    for (const name of ['fc.env', 'active-mcp.json', 'active-mcp.123.new', '.frag-codex-project',
+      '.fc-import-abc.tmp', 'runtime.sqlite3-wal', 'runtime.db-journal', '.local-verification/receipt.md']) {
+      assert.equal(isFileServingAllowed(server.config, '/@fs/' + normalizePath(join(root, 'src', name))),
+        false, 'Private runtime input must be denied: ' + name);
+    }
   } finally {
     try { if (server) await server.close(); }
     finally { maintain('-CloseRun', run); }

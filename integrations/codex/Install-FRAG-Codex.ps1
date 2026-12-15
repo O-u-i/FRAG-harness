@@ -137,6 +137,24 @@ try {
         $archives[$name] = $archive
         foreach ($entry in $archive.Entries) { $unpacked += $entry.Length }
     }
+    if ($EnableFinanceCore) {
+        # Different builds can have the same FRAG version and self-consistent
+        # checksums. Verify the embedded reader before creating any project.
+        $pins = Get-Content -LiteralPath (Join-Path $repo 'backend/frag_api/fc_reader.py') -Raw
+        $readerVersion = [regex]::Match($pins, '(?m)^FC_VERSION = "(\d+\.\d+\.\d+)"\r?$').Groups[1].Value
+        $readerHash = [regex]::Match($pins, '(?m)^FC_ARCHIVE_SHA256 = "([a-f0-9]{64})"\r?$').Groups[1].Value
+        $readers = @($archives[$names[0]].Entries | Where-Object FullName -like 'resources/finance-core/*.zip')
+        if (!$readerVersion -or !$readerHash -or $readers.Count -ne 1 -or
+            $readers[0].FullName -cne "resources/finance-core/finance-core-frag-plugin-v$readerVersion.zip") {
+            throw 'Host does not include the Finance Core reader pinned by this checkout.'
+        }
+        $readerStream = $readers[0].Open()
+        try {
+            if ((Get-FileHash -InputStream $readerStream -Algorithm SHA256).Hash -ne $readerHash) {
+                throw 'Finance Core reader SHA-256 mismatch.'
+            }
+        } finally { $readerStream.Dispose() }
+    }
     # The locked environment, dependency cache and synthetic review data need space too.
     $reserveMiB = [long][math]::Ceiling((160MB + 2 * $unpacked) / 1MB)
     $cache = if (!$InstallRoot) { Join-Path $repo '.tmp/uv-cache' }

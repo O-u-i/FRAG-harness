@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$InstallPath = (Join-Path $env:LOCALAPPDATA 'FRAG\host\1.16.0'), [switch]$EnableCodex)
+param([string]$InstallPath = (Join-Path $env:LOCALAPPDATA 'FRAG\host\1.17.0'), [switch]$EnableCodex)
 $ErrorActionPreference = 'Stop'
 $bundleRoot = [IO.Path]::GetFullPath($PSScriptRoot)
 $hostTarget = [IO.Path]::GetFullPath($InstallPath)

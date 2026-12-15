@@ -2,6 +2,7 @@
 import json
 import re
 from datetime import datetime, timezone
+from itertools import groupby
 from uuid import uuid4
 
 from frag_api.errors import PolicyRejectedError, RuntimeConflictError, RuntimeNotFoundError
@@ -48,18 +49,24 @@ class MemoryService:
         return (record.text, record.general, tuple(sorted(canonical_json(item.model_dump(by_alias=True)) for item in record.scope)))
 
     @classmethod
-    def _history(cls, db, memory_id):
-        rows = db.execute("SELECT record FROM memory_versions WHERE id=? ORDER BY version", (memory_id,)).fetchall()
-        if not rows:
-            raise RuntimeNotFoundError()
-        history, previous, content_version = [], None, 0
-        for row in rows:
-            record = MemoryRecord.model_validate_json(row[0])
+    def _versioned(cls, rows):
+        previous, content_version = None, 0
+        for _, rowid, body in rows:
+            record = MemoryRecord.model_validate_json(body)
             content = cls._content(record)
             content_version += content != previous
             previous = content
             # Derive old content versions without rewriting immutable audit rows or pins.
-            history.append(record.model_copy(update={"content_version": content_version}))
+            # This is a fresh validated instance, not a shared record.
+            record.content_version = content_version
+            yield rowid, record
+
+    @classmethod
+    def _history(cls, db, memory_id):
+        rows = db.execute("SELECT id,rowid,record FROM memory_versions WHERE id=? ORDER BY version", (memory_id,))
+        history = [record for _, record in cls._versioned(rows)]
+        if not history:
+            raise RuntimeNotFoundError()
         return history
 
     @classmethod
@@ -92,10 +99,31 @@ class MemoryService:
         row = db.execute("INSERT INTO memory_versions VALUES (?,?,?)", (record.id, record.version, record.model_dump_json(by_alias=True, exclude={"content_version"})))
         db.execute("INSERT INTO memory_fts(rowid,tokens) VALUES (?,?)", (row.lastrowid, " ".join(search_terms(record.text))))
 
+    @classmethod
+    def _records(cls, db):
+        # Stream the existing (id,version) index. Display order is the rowid of
+        # the latest version, not creation order or the lexical memory ID.
+        rows = db.execute("SELECT id,rowid,record FROM memory_versions ORDER BY id,version")
+        latest = {}
+        for memory_id, versions in groupby(rows, key=lambda row: row[0]):
+            for entry in cls._versioned(versions):
+                latest[memory_id] = entry
+        return [record for _, record in sorted(latest.values(), reverse=True)]
+
     def records(self):
         with self.repository.connection() as db:
-            rows = db.execute("SELECT id FROM memory_versions m WHERE version=(SELECT MAX(version) FROM memory_versions WHERE id=m.id) ORDER BY rowid DESC").fetchall()
-            return [self._latest(db, row[0]) for row in rows]
+            return self._records(db)
+
+    def overview(self):
+        with self.repository.connection() as db:
+            records = self._records(db)
+            if not records:
+                return []
+            ids = list(dict.fromkeys(record.provenance_run_id for record in records))
+            native = {row[0] for row in db.execute(
+                "SELECT id FROM tool_runs WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))}
+        return [{**record.model_dump(by_alias=True), "legacyReadOnly": record.provenance_run_id not in native}
+                for record in records]
 
     def versions(self, memory_id):
         with self.repository.connection() as db:

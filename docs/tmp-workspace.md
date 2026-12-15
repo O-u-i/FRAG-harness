@@ -21,31 +21,41 @@ Do not create loose files or new arbitrary directories at `.tmp`'s root. Nested 
 ## Create and close a task
 
 ```powershell
-$fragTask = pwsh -NoProfile -File ./scripts/maintain-tmp.ps1 -NewRun backend-tests -Disposable
+$fragTask = & ./scripts/maintain-tmp.ps1 -NewRun backend-tests -Disposable -ReserveMiB 16
 # Example: .tmp/runs/20261008-2110+0800-backend-tests-01
 # All task files go beneath $fragTask.
-.\backend\.venv\Scripts\python.exe -X utf8 -m pytest backend/tests -o addopts= -p no:cacheprovider --basetemp "$fragTask/pytest"
-pwsh -NoProfile -File ./scripts/maintain-tmp.ps1 -CloseRun $fragTask
+try {
+    .\backend\.venv\Scripts\python.exe -X utf8 -m pytest backend/tests -o addopts= -p no:cacheprovider --basetemp "$fragTask/pytest"
+} finally { & ./scripts/maintain-tmp.ps1 -CloseRun $fragTask }
 ```
 
 `run.json` records an ISO timestamp with timezone, purpose, owner process and lifecycle. `-Disposable` explicitly declares that contents can be regenerated and contain no unique evidence. Omit it for a browser profile or unarchived review material. `closed` only means work has ended; it is not a successful-test or human-acceptance claim. Pass `-OwnerProcessId` when creating a run for another process. Pass `-ReserveMiB` with `-NewRun` to check anticipated workspace usage against the same ceiling before allocating. Closing a run is an explicit action.
 
-`npm run test:python` and bridge tests use this allocator automatically. Backend tests use the previously installed locked environment without dependency synchronization, disable pytest's repository cache and use a run-local base directory. Bridge tests keep per-case fixtures inside two named suite directories. The normal packaging build and dependency caches use the fixed exceptions above. Run `pwsh -NoProfile -File scripts/maintain-tmp.test.ps1` to verify allocation, expiry, protected-state and path/capacity guards with synthetic fixtures.
+`npm run test:python` and the bridge file-picker test use this allocator automatically. The backend wrapper uses the installed locked environment without dependency synchronization, disables pytest's repository cache and gives each session its own base directory. Pytest keeps failed fixtures and tries to release each successful test's temporary files. To retain successful synthetic cases for inspection, pass `-o tmp_path_retention_policy=all` to `scripts/test-backend.ps1`. The run manifest is closed in either case.
+
+The normal packaging build and dependency caches use the fixed exceptions above. Run `pwsh -NoProfile -File scripts/maintain-tmp.test.ps1` to verify allocation, expiry, protected-state and path/capacity guards. It runs cleanup against an isolated synthetic repository inside its own run, not the checkout's other sessions.
 
 ## Capacity and cleanup
 
-The previous rule covered only `.tmp/artifacts/`: **300 MiB**, **14 days**, and files at least **2 days** old under capacity pressure. It did not cap the whole temporary tree. The current policy retains those age/pressure values for disposable runs and adds a **2 GiB ceiling for all of `.tmp`**, including caches, builds, packages and evidence. A scan that cannot read a directory reports a lower bound, not an exact total.
+The limit is **2048 MiB for all of `.tmp`**, including builds, caches, packages and evidence. Above that limit, automatically remove the **oldest eligible runs first**, stopping at **500 MiB or less**. Age limits do not block overflow cleanup. Newer runs are kept when they fit. The limit is strict: exactly 2048 MiB without pending writes does not trigger cleanup.
+
+`-NewRun` checks the anticipated write (including the manifest), `-CloseRun` checks actual usage, and `npm run build` checks before and after building. Reservations are estimates, not disk allocations. Use `-Auto` around other fixed-location writes. There is no installed watcher, scheduled task or administrator elevation. An unmanaged write is noticed at the next check.
 
 ```powershell
 # Read-only inventory, naming/capacity warnings and eligible runs.
 pwsh -NoProfile -File ./scripts/maintain-tmp.ps1
 
-# Batch-delete all qualifying runs under the maintainer's standing authorization.
+# Trim only on overflow. No output when within capacity.
+pwsh -NoProfile -File ./scripts/maintain-tmp.ps1 -Auto
+
+# Also apply ordinary retention when within capacity.
 pwsh -NoProfile -File ./scripts/maintain-tmp.ps1 -Apply
 ```
 
-Cleanup requires a valid manifest, `disposable: true`, `closed` status, a stopped owner and age of at least 14 days, or at least 2 days when disposable runs exceed 300 MiB. It rejects links and paths outside the temporary root. Each file is inspected again before deletion; only empty directories are removed afterward. Active, unclassified, inaccessible and unique material is retained. Current matching Host/VSIX packages and evidence archives are protected. The maintainer authorized verified, justified batch deletion without another question; neither age nor capacity alone proves a file disposable.
+Batch cleanup is authorized only inside this repository's `.tmp`. Automatic removal requires a valid `closed` manifest, `disposable: true`, a stopped owner and a readable, link-free tree. Below the ceiling, `-Apply` removes eligible runs aged at least **14 days**, or **2 days** when eligible disposable storage exceeds **300 MiB**. The no-argument inventory is always read-only. The maintenance script serializes allocation, closing and cleanup, inventories exact paths, rechecks files before individual removal and removes only empty directories. It does not recursively delete a tree.
 
-When approaching 2 GiB, remove verified superseded builds, stopped disposable caches or completed synthetic fixtures whose useful evidence has been retained. The script does not infer those facts for caches, profiles or unclassified folders. If protected state prevents staying below the ceiling, report the limitation and stop additional temporary writes. No scheduled cleanup or administrator elevation is installed.
+For **retained** runs, never convert the entire run to disposable. Only independently verified old synthetic fixtures, superseded regenerable builds or stopped caches may be batch-cleaned after their useful evidence is retained. For pytest bases in a stopped run closed at least two days ago, pass an array of exact `run-name/base-name` pairs to `-VerifiedFixture` in PowerShell. Preview without `-Apply`, review the **whole** candidate list (including ordinary retention), then repeat with `-Apply`. This option accepts only dedicated pytest trees, not arbitrary files or profiles. Auto mode does not accept it. A name alone never proves disposability.
+
+Preserve active work, trial installations, private state, unclassified or inaccessible paths, required build inputs, current packages, and unique evidence. Report deleted bytes, failures and any shortfall rather than overriding protection. Unreadable or linked paths make totals **lower bounds**. If safe cleanup still leaves insufficient room under the ceiling, allocation fails. No permissions outside this workspace change.
 
 The 2026-10-08 consolidation retained current packages, archived 2,757 verification files and reclaimed approximately 3.54 GB. Two legacy directories (`artifacts/test-runs/pytest-frag` and `pytest-frag-fc`) remain unreadable under the current Windows token; failures are recorded separately from successful deletion.

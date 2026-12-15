@@ -1,6 +1,6 @@
 [project]
 name = "frag-harness-backend"
-version = "1.16.0"
+version = "1.17.0"
 description = "Read-only evidence tools for Codex and VS Code"
 license = "MIT"
 license-files = ["LICENSE"]

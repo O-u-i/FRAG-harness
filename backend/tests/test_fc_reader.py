@@ -1,11 +1,12 @@
 from conftest import approval
 import json
-import httpx
+from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
-from frag_api.fc_reader import FC_VERSION, install_fc, load_fc, _checked_package
+from frag_api.fc_connection import parse_configuration
+from frag_api.fc_reader import FC_VERSION, install_fc, load_fc, _checked_package, _compiled_adapter
 from frag_api.main import create_app
-from test_fc_connection import fc_case, fc_service, import_fc, auth_scope, AUTH
+from test_fc_connection import fc_case, fc_service, config, import_fc, auth_scope, AUTH
 from frag_api.errors import PluginValidationError
 
 
@@ -26,8 +27,74 @@ def test_fc_package_is_named_and_byte_pinned(tmp_path, fc_archive, monkeypatch):
         install_fc(fc_archive,state)
 
 
+def test_failed_reader_switch_leaves_previous_pointer_intact(tmp_path, fc_archive, monkeypatch):
+    pointer = tmp_path / 'plugins/finance-core/current.json'
+    pointer.parent.mkdir(parents=True)
+    original = '{"enabled":true,"version":"1.12.0"}'
+    pointer.write_text(original)
+
+    def interrupted(pending, target):
+        assert target == pointer and pending.parent == pointer.parent
+        assert json.loads(pending.read_text()) == {'enabled': True, 'version': FC_VERSION}
+        raise PermissionError('Synthetic switch failure')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'replace', interrupted)
+        with pytest.raises(PermissionError, match='Synthetic switch failure'):
+            install_fc(fc_archive, tmp_path)
+    assert pointer.read_text() == original and not list(pointer.parent.glob('.fc-reader-*'))
+    install_fc(fc_archive, tmp_path)
+    assert load_fc(tmp_path / 'plugins').version == FC_VERSION
+
+
+def test_adapter_code_reuse_never_shares_credentials_or_skips_integrity_and_grant_checks(fc_case):
+    state, _, _, calls, controls = fc_case
+    root = state / 'plugins'
+    _compiled_adapter.cache_clear()
+    first = load_fc(root, parse_configuration(config()))
+    second = load_fc(root, parse_configuration(config('other-token', 'other')))
+    assert _compiled_adapter.cache_info().misses == 1
+    assert _compiled_adapter.cache_info().hits == 1
+    assert first.source_revision != second.source_revision
+    assert first.connection_options()['workspace']['id'] == 'synthetic'
+    with pytest.raises(PluginValidationError):
+        second.connection_options()
+    controls.update(tokens={'other-token'}, vault='other', catalog_vault='other')
+    assert second.connection_options()['workspace']['id'] == 'other'
+    with pytest.raises(PluginValidationError):
+        first.connection_options()
+    assert calls.count('/api/v3/health') == 4
+    calls.clear()
+    (first.directory / 'adapter.py').write_bytes(b'# changed')
+    with pytest.raises(PluginValidationError):
+        load_fc(root, parse_configuration(config()))
+    with pytest.raises(PluginValidationError):
+        second.connection_options()
+    assert not calls
+
+
+@pytest.mark.parametrize('report,segment,invalid_grant', [
+    ('month-to-date', 'investment', 'living'),
+    ('monthly-review', 'investment', 'living'),
+    ('economic-evidence', None, 'investment'),
+    ('economic-evidence', None, 'living'),
+])
+def test_report_cannot_be_granted_by_mislabeling_its_segment(fc_case, report, segment, invalid_grant):
+    state, items, _, calls, controls = fc_case
+    item_id = 'report:' + report
+    controls['grant'] = {'mode': 'selected', 'itemIds': [item_id]}
+    items[item_id] = {'id': item_id, 'kind': 'report', 'label': report, 'segment': segment}
+    reader = load_fc(state / 'plugins', parse_configuration(config()))
+    assert reader.connection_options()['items'] == [items[item_id]]
+    controls['grant'] = {'mode': invalid_grant, 'itemIds': []}
+    items[item_id]['segment'] = invalid_grant
+    with pytest.raises(PluginValidationError):
+        reader.connection_options()
+    assert not any('/reports/' in path for path in calls)
+
+
 def test_month_to_date_official_reader_completes_whole_native_run_and_refuses_changed_or_oversized_reports(fc_case):
-    state, items, facts, calls, _ = fc_case
+    state, items, facts, calls, controls = fc_case
     record = 'month-to-date:2026-08-18'
     row = {'commodityCode': 'CNY', 'cashInflow': '12.34', 'cashOutflow': '0', 'cashNet': '12.34',
         'income': '12.34', 'expenses': '0', 'netIncome': '12.34', 'cashAdjustment': '0',
@@ -40,7 +107,9 @@ def test_month_to_date_official_reader_completes_whole_native_run_and_refuses_ch
         'coverage': {'ledgerCalculation': 'complete', 'externalCompleteness': 'unknown',
                      'accountClassification': 'current-account-definitions', 'invalidDateEntryCount': 0,
                      'activityBasis': 'posted-journal-only', 'unrecordedDays': 'unknown'}}
-    items['report:month-to-date'] = {'id':'report:month-to-date','kind':'report','label':'Month to date','segment':'living'}
+    controls['grant'] = {'mode': 'investment', 'itemIds': []}
+    items['report:month-to-date'] = {'id': 'report:month-to-date', 'kind': 'report',
+                                    'label': 'Month to date · Journal', 'segment': 'investment'}
     facts['/api/v3/workspaces/synthetic/reports/month-to-date'] = report
     with TestClient(create_app(state, 'x'*64), headers=AUTH) as api:
         assert import_fc(api).status_code == 200

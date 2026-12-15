@@ -1,8 +1,25 @@
 import { expect, test } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { RunSummary, RunDetails, formatLocalTime, recentEvidenceRuns, type Run } from './runs';
+import { RunCard, RunSummary, RunDetails, formatLocalTime, recentEvidenceRuns, type Run } from './runs';
 
 const search:Run = {id:'new-search',tool:'frag_search',status:'completed',createdAt:'2026-10-09T12:00:00Z',sourceId:'management',input:{query:'planning < organizing'}};
+test('collapsed Run cards expose their summary without reading or serializing evidence or Memory text',()=>{
+  let reads=0;
+  const run:Run={...search,pack:{
+    evidence:[{evidenceId:'e1',locatorId:'s',get text(){reads++;return 'synthetic evidence body';}}],
+    memoryBackground:[{memoryId:'m1',version:1,general:false,get text(){reads++;return 'synthetic Memory body';}}],
+  }};
+  const html=renderToStaticMarkup(<RunCard run={run} runs={[run]}/>);
+  expect(html).toContain('Evidence: 1 · Memory: 1');
+  expect(html).not.toContain('synthetic');
+  expect(html).not.toContain('complete audit JSON');
+  expect(reads).toBe(0);
+  const opened=renderToStaticMarkup(<RunDetails run={run}/>);
+  expect(opened).toContain('synthetic evidence body');
+  expect(opened).toContain('synthetic Memory body');
+  expect(opened).toContain('complete audit JSON');
+});
+
 test('Run summary identifies the exact search and uses local time without losing its UTC timestamp',()=>{
   const html = renderToStaticMarkup(<RunSummary run={search} runs={[search]}/>);
   expect(html).toContain('Source: <code>management</code>');

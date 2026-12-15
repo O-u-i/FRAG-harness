@@ -1,7 +1,9 @@
-# FRAG for Windows Codex 1.16.0
+# FRAG for Windows Codex 1.17.0
 
-**Windows Codex is the primary integration. This build is an acceptance
-candidate; use synthetic sources until the Windows desktop gate passes.**
+**Windows Codex is the primary integration.** The maintainer reports that
+Codex compatibility testing passed. No specific Codex client version was
+reported for that result. Use synthetic sources to check the
+[desktop gate](#windows-desktop-gate) on your installation.
 Codex owns chat, models and continuation. FRAG Review is a separate native
 WebView2 window, not a chat or browser tab. It handles Settings, Runs,
 Memory, and approval of each exact payload.
@@ -16,8 +18,8 @@ at the checkout root, run this once:
 
 ```powershell
 pwsh -NoProfile -File .\integrations\codex\Install-FRAG-Codex.ps1 `
-  -PackageDir .\packages\v1.16.0 -DesktopShortcut `
-  -InstallRoot "$env:LOCALAPPDATA\FRAG\codex\1.16.0"
+  -PackageDir .\packages\v1.17.0 -DesktopShortcut `
+  -InstallRoot "$env:LOCALAPPDATA\FRAG\codex\1.17.0"
 ```
 
 The command checks all three packages, available space and the registered
@@ -72,7 +74,7 @@ Choose an empty project and a private root that does not exist. Keep both
 separate from the Host and from each other.
 
 ```powershell
-$Install = Join-Path $env:LOCALAPPDATA 'FRAG\codex\1.16.0'
+$Install = Join-Path $env:LOCALAPPDATA 'FRAG\codex\1.17.0'
 $Project = Join-Path $env:USERPROFILE 'FRAG-Codex-Example'
 
 pwsh -NoProfile -File "$Install\plugin-bundle\prepare-project.ps1" `
@@ -100,7 +102,7 @@ launcher or private root.
 
 Use x64 Windows with the MXC sandbox, .NET Framework 4.8, Evergreen WebView2
 Runtime, Git, PowerShell 7, `uv`, and Python 3.12. Verify the matching Host,
-Codex plugin and rollback VSIX against `SHA256SUMS` before extracting them.
+Codex plugin and VS Code VSIX against `SHA256SUMS` before extracting them.
 The binaries are unsigned local artifacts.
 
 1. Use ordinary PowerShell to run the extracted Host's
@@ -131,13 +133,19 @@ The binaries are unsigned local artifacts.
 
 ## Optional Finance Core
 
+With `-EnableFinanceCore`, setup verifies the version and SHA-256 of the
+reader inside the Host against the checkout **before** creating a project.
+Matching FRAG version numbers and archive checksums alone do not guarantee
+the same reader. If this check fails, use a matching build of all three
+packages; do not edit the pin or replace individual files inside a ZIP.
+
 Finance Core and the optional Skill are off by default. Add `-EnableFinanceCore`
 to the install or project preparation command to advertise `frag_fc_read` and
 enable local reader setup. If requested during installation, the corresponding
 desktop shortcut is named **FRAG Review (Finance Core)**. Enabling the switch
 does not connect or approve any data.
 
-Use the pinned official reader **1.13.0 / protocol 2** with **FC 3.14.0 /
+Use the pinned official reader **1.13.0 / protocol 2** with **FC 3.14.2 /
 API 3.13.0**. In Review, open **Settings → Finance Core → Connection setup →
 Import connection…** and select the complete FC configuration from a private
 local file. Verify the one Vault and separately save the intended FRAG subset.
@@ -197,7 +205,7 @@ for approval. The [MCP Extensions guide](https://developers.openai.com/plugins/b
 documents panels in ChatGPT, not proof of a Windows Codex panel with a
 human-only local channel. The [built-in browser guide](https://learn.chatgpt.com/docs/browser?surface=app)
 documents inspection and interaction capabilities, not proof of a private
-approval tab. FRAG packages one candidate surface, the separate Review
+approval tab. FRAG packages one approval surface, the separate Review
 window; it does not install a panel or serve a management page.
 
 ### Verify routing and project scope (synthetic acceptance only)
@@ -337,30 +345,30 @@ one missing or out-of-scope request. Keep only redacted acceptance statuses.
 
 ### Verification status
 
+The following synthetic observations predate FRAG 1.17.0. They document
+specific probes, not the client version behind the current compatibility
+report or acceptance of a real Vault.
+
 | Layer | Synthetic result |
 | --- | --- |
 | Isolated packaged engine, December 6, 2026 | Direct and plugin projects advertised both FRAG tools. The plain project advertised none. The original call resumed after delayed approval and delivered 15,886 bytes with a matching SHA-256, the complete confirmed plan and selected Memory. Cancellation returned a refusal. |
 | Desktop routing, December 7, 2026 | In desktop app `26.1201.5006.0` with engine `0.174.0-alpha.17`, the trusted direct and plugin projects each advertised `frag_search` and `frag_read` with zero unreviewed tools after disabling the desktop Artifact Session server in project settings. The plain project advertised no FRAG tools. |
 | Desktop direct MCP | Search, Read, and a 15,886-byte pack with a complete confirmed plan and selected Memory matched the approved bytes and SHA-256. The original call continued after a delayed approval. Cancelled and expired requests returned only a refusal. |
 | Desktop plugin | Search and Read completed in one chat after separate approvals. The 4,001- and 11,129-byte results matched the Review digests at the local endpoint. |
-| Approval surfaces (December 7, 2026) | The dummy conversation panel did not render. The built-in browser still offered screenshots. That tested Review build used per-monitor DPI and Windows capture exclusion; the current candidate has removed capture exclusion and does not block screenshots, recordings or screen sharing. Unrestricted same-user UI automation could still operate the synthetic window. |
+| Approval surfaces (December 7, 2026) | The dummy conversation panel did not render. The built-in browser still offered screenshots. That tested Review build used per-monitor DPI and Windows capture exclusion; the current Review window does not block screenshots, recordings or screen sharing. Unrestricted same-user UI automation could still operate the synthetic window. |
 
-Before using real sources, complete the remaining refusal scenarios and
+Before using real sources, check the refusal scenarios above and
 verify isolation from desktop sharing, Appshots, Computer Use and other
-chats under the effective profile. Keep the VS Code rollback combination
-available until the user signs off on the selected real sources and Vault subset.
+chats under the effective profile. Approval of real sources and a Vault
+subset is a separate human decision.
 
 ## Cutover and rollback
 
-The VS Code integration stops receiving updates after **FRAG 1.16.0**. See
-the [compatibility table](../../README.md#host-compatibility) for the final
-rollback build and the tagged VS Code-first snapshot. Retirement of
-maintenance does not certify your desktop setup or change an existing
-installation.
+New VS Code feature development is paused. The [VS Code integration](../vscode/README.md)
+retains its existing features and a matching Host and VSIX. Switching to
+Codex is optional and does not migrate or disable VS Code.
 
-After explicit acceptance, stop the VS Code FRAG backend and disable that
-integration for daily use, but keep its code, matching artifacts and state.
-To roll back, close FRAG Review and set `enabled = false` in the dedicated
+To switch back to VS Code, close FRAG Review and set `enabled = false` in the dedicated
 project's generated `plugins."frag-evidence@frag-project-…"` table (or
 `mcp_servers.frag` for a direct probe). Restart Codex and verify the tools
 are absent from a new local chat in that project. Return to the matching

@@ -1,23 +1,24 @@
-# VS Code rollback · FRAG 1.16.0
+# VS Code native Local Agent · FRAG 1.17.0
 
-**Archived integration.** FRAG 1.16.0 is the final retained VS Code build.
-There are no VS Code-specific releases or updates after this version. For
-new projects, use [Windows Codex](../codex/README.md). To build from the last
-VS Code-first source snapshot, see the [compatibility table and source tag](../../README.md#host-compatibility).
+**New VS Code feature development is paused.** The existing tools,
+management Webview and per-call evidence review remain available with the
+matching Host and VSIX. You do not need to switch hosts. For new development,
+see [Windows Codex](../codex/README.md) and the
+[host compatibility table](../../README.md#host-compatibility).
 
 Use the **main VS Code window, native Local Agent**. Keep working native model/provider configuration; do not launch a FRAG Remote Host or replace the model manager.
 
 ## Installation
 
 Use Windows, VS Code 1.140+, PowerShell 7, Git, `uv`, Python 3.12, and a
-tool-capable native model. Obtain `frag-host-1.16.0.zip`,
-`frag-bridge-1.16.0.vsix` and `receipt-1.16.0.json` from the same build
+tool-capable native model. Obtain `frag-host-1.17.0.zip`,
+`frag-bridge-1.17.0.vsix` and `receipt-1.17.0.json` from the same build
 and compare both SHA-256 hashes with the receipt. To install the Host
 from Downloads, run in PowerShell 7:
 
 ```powershell
-$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.16.0.zip'
-$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.16.0'
+$Zip = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.17.0.zip'
+$Bundle = Join-Path $env:USERPROFILE 'Downloads/frag-host-1.17.0'
 Expand-Archive -LiteralPath $Zip -DestinationPath $Bundle
 pwsh -NoProfile -File (Join-Path $Bundle 'install-host.ps1')
 ```
@@ -27,7 +28,7 @@ dependencies; Python and wheels are not bundled. Use
 **Extensions: Install from VSIX** to install the matching package in the
 main VS Code window, then **Developer: Reload Window**. Open one trusted
 local folder. Leave `frag.hostInstallation` unset for the default
-`%LOCALAPPDATA%/FRAG/host/1.16.0`; an explicit old path overrides it.
+`%LOCALAPPDATA%/FRAG/host/1.17.0`; an explicit old path overrides it.
 Select **Local → Agent** and try ordinary chat with FRAG tools disabled first.
 
 Run **FRAG: Open Settings**, approve a directory/exclusions, save, then explicitly **Build / Refresh index**. Opening a project never automatically indexes or sends evidence. Enable `frag_search`, `frag_read` and optional `frag_fc_read` in the native tools picker. Source ID `kb` is the default; mention other Settings IDs explicitly.
@@ -52,7 +53,7 @@ The Host bundles reader 1.13.0 for FC API 3.13.0. In FC **Settings → Read-only
 
 ## Upgrade from 1.11.x or later native-tool versions
 
-To restore or upgrade to the archived 1.16.0 pair, stop the owned backend
+To restore or upgrade to the 1.17.0 pair, stop the owned backend
 with **FRAG: Stop Evidence Backend**, back up private state outside Git,
 install the matching Host/VSIX, check any explicit `frag.hostInstallation`,
 and reload the same instance/profile. Keep the old Host and model settings.
@@ -62,7 +63,7 @@ sources stay subject to revision, index and Memory checks.
 ## Upgrade from 1.10.x
 
 1. Stop the old FRAG Host and dedicated Agents window.
-2. Install matching 1.16.0 Host/VSIX. A newer VSIX cannot replace an explicit old `frag.hostInstallation`: point it to the new directory and reload VS Code.
+2. Install matching 1.17.0 Host/VSIX. A newer VSIX cannot replace an explicit old `frag.hostInstallation`: point it to the new directory and reload VS Code.
 3. Remove obsolete FRAG entries from the old window's `chat.remoteAgentHosts` yourself, if present. FRAG never silently edits those settings or deletes old installed packages.
 4. Use the same workspace and extension ID `frag-local.frag-bridge` to retain project storage. Legacy Runs/Memory are read-only. Reapprove directories/Memory and build new indexes; old file selections do not grant directory access.
 5. Keep existing native model credentials/configuration. There is no new FRAG model key or model bridge to configure.

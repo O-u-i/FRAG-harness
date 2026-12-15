@@ -12,17 +12,30 @@ const kindLabels:Record<string,string> = {account:'Accounts',plan:'Plans',report
 const segmentLabels = {living:'Living',investment:'Investment',vault:'Whole Vault'};
 const isOrdinary = (item:FcCatalog['items'][number]) => !['report','portfolio-review'].includes(item.kind);
 const publishedBalance = 'published-living-balance:';
-const exactBalanceGrant = (item:FcCatalog['items'][number], grant:FcCatalog['readGrant']) =>
-  item.kind==='account' && item.segment==='living' && grant.mode==='selected' && grant.itemIds.includes(item.id);
+const selectedGrantIds = (grant?:FcCatalog['readGrant']) =>
+  grant?.mode==='selected' ? new Set(grant.itemIds) : undefined;
+const exactBalanceGrant = (item:FcCatalog['items'][number], granted?:Set<string>) =>
+  item.kind==='account' && item.segment==='living' && granted?.has(item.id);
 export const recordCatalogId = (record:string) => {
   if(record.startsWith('finance-item:')) return record.slice('finance-item:'.length);
   if(record.startsWith(publishedBalance)) return record.slice(publishedBalance.length,record.lastIndexOf(':'));
   return 'report:'+record.split(':')[0];
 };
 export function draftFcSelection(catalog:FcCatalog, selection?:FcSelection|null):FcSelection {
+  if(!catalog.approvalCurrent || selection?.workspaceId!==catalog.workspace.id) {
+    return {workspaceId:catalog.workspace.id,recordIds:[]};
+  }
   const ids = new Set(catalog.items.map(item=>item.id));
-  return { workspaceId:catalog.workspace.id, recordIds:catalog.approvalCurrent && selection?.workspaceId===catalog.workspace.id
-    ? selection.recordIds.filter(record=>ids.has(recordCatalogId(record))) : [] };
+  const recordIds=selection.recordIds.filter(record=>ids.has(recordCatalogId(record)));
+  return recordIds.length===selection.recordIds.length ? selection : {...selection,recordIds};
+}
+
+// A saved profile can outlive a connection, even when the Vault ID is unchanged.
+export function draftFcSource<T extends {enabled:boolean;fcSelection?:FcSelection|null}>(
+  saved:T, catalog:FcCatalog, entry:'connection'|'sidebar',
+) {
+  const enabled=entry==='connection'||saved.enabled;
+  return {...saved,enabled,fcSelection:enabled?draftFcSelection(catalog,saved.fcSelection):null};
 }
 
 /** Validate the complete draft, including report fields hidden by UI filters. Backend policy remains authoritative. */
@@ -33,10 +46,12 @@ export function validateFcSelection(selection?:FcSelection|null,catalog?:FcCatal
   if(selection.recordIds.length>500 || new Set(selection.recordIds).size!==selection.recordIds.length) return 'Select up to 500 distinct financial items.';
   const day=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000') && Number.isFinite(Date.parse(value+'T00:00:00Z')) && new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
   const balanceAccounts = new Set<string>();
+  const items = catalog && new Map(catalog.items.map(item=>[item.id,item]));
+  const granted = selectedGrantIds(catalog?.readGrant);
   for(const record of selection.recordIds) {
     const [kind,first,second,...extra]=record.split(':');
     const catalogId=recordCatalogId(record);
-    const item=catalog?.items.find(item=>item.id===catalogId);
+    const item=items?.get(catalogId);
     if(catalog && !item) return 'A selected item is outside this connection grant. Review the full selection.';
     if(kind==='monthly-review') {
       if(second!==undefined || extra.length || !/^\d{4}-(0[1-9]|1[0-2])$/.test(first ?? '') || first<'0001-03' || first>=today.slice(0,7)) return 'Choose a valid final completed month for every selected monthly review.';
@@ -49,7 +64,7 @@ export function validateFcSelection(selection?:FcSelection|null,catalog?:FcCatal
     } else if(record.startsWith(publishedBalance)) {
       if(first!=='account' || !/^[a-f0-9]{32}$/.test(second ?? '') || extra.length!==1 || !day(extra[0]) || extra[0]>today)
         return 'Choose one valid nonfuture date for the published Living balance.';
-      if(catalog && item && !exactBalanceGrant(item,catalog.readGrant)) return 'Published Living balances require an explicitly selected Living account in FC.';
+      if(item && !exactBalanceGrant(item,granted)) return 'Published Living balances require an explicitly selected Living account in FC.';
       if(balanceAccounts.has(catalogId)) return 'Select one published Living balance date per account.';
       balanceAccounts.add(catalogId);
     } else if(!/^finance-item:(?:(?:account|asset|plan|arrangement|transfer):[a-f0-9]{32}|portfolio-review:[a-f0-9]{64})$/.test(record)) return 'A selected financial item is invalid. Review the full selection.';
@@ -66,11 +81,18 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
   const kinds = [...new Set(catalog?.items.map(item=>item.kind) ?? [])];
   const activeKind = kinds.includes(kind) ? kind : 'all';
   const setRecords = (values:string[]) => onChange({workspaceId:catalog!.workspace.id,recordIds:values});
-  const reportRecord = (id:string) => records.find(record=>record.startsWith(id+':'));
-  const selectedRecord = (item:FcCatalog['items'][number]) => item.kind==='report' ? reportRecord(item.id.replace('report:','')) : records.find(record=>record==='finance-item:'+item.id);
-  const balanceRecord = (id:string) => records.find(record=>record.startsWith(publishedBalance+id+':'));
+  // One account can have both an ordinary fact and a separately approved date.
+  const selected = new Map<string,string>(), balances = new Map<string,string>();
+  for (const record of records) {
+    const index=record.startsWith(publishedBalance)?balances:selected;
+    const id=recordCatalogId(record);
+    if(!index.has(id)) index.set(id,record);
+  }
+  const granted=selectedGrantIds(catalog?.readGrant);
   const ordinary = catalog?.items.filter(isOrdinary).map(item=>'finance-item:'+item.id) ?? [];
-  const matchingItems = catalog?.items.filter(item=>(activeKind==='all' || item.kind===activeKind) && (!selectedOnly || selectedRecord(item)!==undefined || balanceRecord(item.id)!==undefined) && `${item.label} ${item.kind} ${item.segment ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) ?? [];
+  const withOrdinary=new Set([...records,...ordinary]);
+  const needle=query.trim().toLocaleLowerCase();
+  const matchingItems = catalog?.items.filter(item=>(activeKind==='all' || item.kind===activeKind) && (!selectedOnly || selected.has(item.id) || balances.has(item.id)) && (!needle || `${item.label} ${item.kind} ${item.segment ?? ''}`.toLocaleLowerCase().includes(needle))) ?? [];
   function closeSearch() {setQuery('');setSearchOpen(false);searchButton.current?.focus();}
   function toggle(id:string,checked:boolean,report:boolean) {
     const key = report ? id.replace('report:','') : 'finance-item:'+id;
@@ -78,7 +100,7 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
     setRecords(checked ? [...next,report ? key+(key==='economic-evidence' ? '::' : ':') : key] : next);
   }
   function date(id:string,index:number,value:string) {
-    const previous = reportRecord(id)!;
+    const previous = selected.get('report:'+id)!;
     const parts=previous.split(':');parts[index]=value;
     setRecords(records.map(record=>record===previous?parts.join(':'):record));
   }
@@ -104,8 +126,8 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
       <fieldset className="fc-subset"><legend>FRAG subset<Help label="FRAG financial selection" text="Only checked records may be listed or read by the native Agent. New FC items remain unselected here, even when the FC token covers future items. Each checked account or data item is whole required evidence, not a complete balance sheet. Oversized evidence refuses instead of truncating. Full-scope reports explicitly include their named aggregate scope."/></legend>
         <div className="toolbar fc-selection-toolbar">
           <span className="pill">{records.length} selected</span>
-          <button type="button" disabled={busy || !ordinary.some(id=>!records.includes(id)) || new Set([...records,...ordinary]).size>500}
-            onClick={()=>setRecords([...new Set([...records,...ordinary])])}>Select current ordinary items</button>
+          <button type="button" disabled={busy || withOrdinary.size<=records.length || withOrdinary.size>500}
+            onClick={()=>setRecords([...withOrdinary])}>Select current ordinary items</button>
           <button type="button" className="filter-chip" aria-pressed={selectedOnly} onClick={()=>setSelectedOnly(!selectedOnly)}>Selected only</button>
           <button type="button" className="icon-button" ref={searchButton} aria-label={searchOpen ? 'Close item search' : 'Search items'} title={searchOpen ? 'Close item search (Escape)' : 'Search items'} aria-expanded={searchOpen} aria-controls={searchId} onClick={()=>searchOpen ? closeSearch() : setSearchOpen(true)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
@@ -124,12 +146,12 @@ export function FinanceCoreFields({catalog,selection,busy,perform,onChange}:{cat
             <h4 className="fc-group-title">{segmentLabels[segment]} <span className="muted">{items.length}</span></h4>
             <div className="fc-items">{items.map(item=>{
           const report=item.kind==='report', key=item.id.replace('report:','');
-          const current=selectedRecord(item);
+          const current=selected.get(item.id);
           const checked=current!==undefined;
-          const balance=balanceRecord(item.id);
+          const balance=balances.get(item.id);
           return <div className={`fc-item${checked || balance!==undefined ? ' is-selected' : ''}`} key={item.id}>
             <label className="check"><input type="checkbox" disabled={busy || (!checked && records.length>=500)} checked={checked} onChange={e=>toggle(item.id,e.target.checked,report)}/><span>{item.label}<small className="fc-item-kind">{item.kind}{report ? ' · named aggregate scope' : ''}</small></span></label>
-            {(balance!==undefined || exactBalanceGrant(item,catalog.readGrant)) && <div className="fc-report-dates">
+            {(balance!==undefined || exactBalanceGrant(item,granted)) && <div className="fc-report-dates">
               <label className="check"><input type="checkbox" aria-label={`Published Living balance for ${item.label}`} checked={balance!==undefined}
                 disabled={busy || (balance===undefined && records.length>=500)} onChange={e=>setBalance(item.id,e.target.checked?'':null)}/>Published Living balance</label>
               {balance!==undefined && <label>Exact published date<input required type="date" aria-label={`Exact published date for ${item.label}`}

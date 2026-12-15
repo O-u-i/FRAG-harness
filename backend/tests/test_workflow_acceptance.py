@@ -5,6 +5,7 @@ These scenarios and expected decisions must not be changed to fit a candidate.
 """
 from conftest import approval
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from hashlib import sha256
 from threading import Event
 from uuid import uuid4
@@ -17,8 +18,9 @@ from fastapi.testclient import TestClient
 from frag_api.main import create_app
 from frag_api.request_spec import fingerprint
 from frag_api.schemas.native import CompleteInput, SearchInput, SourceProfile
-from frag_api.schemas.workflow import CheckResult, EvidenceReference, SyntheticContext
-from frag_api.services.recommendation_workflow import PrivateCandidate, SyntheticRecommendationWorkflow
+from frag_api.schemas.workflow import EvidenceReference
+from synthetic.checks import CheckResult, SyntheticContext
+from synthetic.recommendation_workflow import PrivateCandidate, SyntheticRecommendationWorkflow
 
 
 @pytest.fixture
@@ -26,7 +28,7 @@ def acceptance_case(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
     historical = json.dumps({"legacy": "retain without rebinding or replay"})
-    with sqlite3.connect(state / "runtime.sqlite3") as db:
+    with closing(sqlite3.connect(state / "runtime.sqlite3")) as db, db:
         db.execute("CREATE TABLE runs (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
         db.execute("CREATE TABLE agent_sessions (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
         for table in ("runs", "agent_sessions"):

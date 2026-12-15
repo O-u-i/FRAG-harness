@@ -4,12 +4,15 @@ from hashlib import sha256
 from pathlib import Path
 import os
 import sys
+from threading import Event
+from types import SimpleNamespace
 
 import pytest
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
 
+from frag_api import codex_review
 from frag_api.codex_host import CodexHost, read_configuration_file
 from frag_api.codex_mcp import call
 from frag_api.codex_protocol import MAX_WIRE_BYTES, endpoint, open_identity, project_paths, publish_endpoint, receive, send, tool_arguments
@@ -287,6 +290,69 @@ def test_mcp_observed_disconnect_during_revalidation_never_commits(tmp_path):
             result = host.api.state.tools.repository.get(key)
             assert result.status == "cancelled" and result.pack is None
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("phase", ["preparation", "revalidation", "check_error", "cleanup_error"])
+def test_cancelled_review_retains_worker_slot_and_drains_before_shutdown(monkeypatch, caplog, phase):
+    monkeypatch.setattr(codex_review, "MAX_PENDING", 1)
+    started, resume = Event(), Event()
+    finished, released, unhandled = [], [], []
+    approving = phase in {"revalidation", "check_error"}
+    pack = {"runId": "synthetic", "detail": "private-evidence-marker"}
+
+    def block():
+        started.set()
+        assert resume.wait(8)
+
+    def search(_):
+        if not approving:
+            block()
+        return pack
+
+    def check(_):
+        block()
+        if phase == "check_error":
+            raise RuntimeError("private-revalidation-marker")
+        return None, SimpleNamespace(pack=pack), None
+
+    def finish(key, status, code, *, missing_ok):
+        finished.append((key, status, code))
+        if phase == "cleanup_error":
+            raise RuntimeError("private-cleanup-marker")
+
+    async def run():
+        asyncio.get_running_loop().set_exception_handler(lambda _, context: unhandled.append(context))
+        tools = SimpleNamespace(search=search, read=None, fc_read=None, check_completion=check,
+            finish_without_pack=finish, release=lambda *args: released.append(args))
+        reviews = codex_review.CodexReviews(tools)
+        pending = asyncio.create_task(reviews.invoke("frag_search", {}, caller_open=lambda: True))
+        try:
+            if approving:
+                await until(reviews.queue)
+                reviews.decide("synthetic", reviews.preview("synthetic")["digest"], True)
+            await until(started.is_set)
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+            assert not reviews.queue()
+            revision = reviews.revision
+            drain = asyncio.create_task(reviews.drain())
+            await asyncio.sleep(0)
+            assert not drain.done()
+            with pytest.raises(PolicyRejectedError):
+                await asyncio.wait_for(reviews.invoke("frag_search", {}, caller_open=lambda: True), 1)
+        finally:
+            resume.set()
+        await drain
+        assert finished == [("synthetic", "cancelled", None)]
+        if phase == "preparation":
+            assert reviews.revision > revision  # Refresh Runs after the late record is saved.
+
+    asyncio.run(run())
+    assert not released and not unhandled
+    assert "private-" not in caplog.text
+    if phase == "cleanup_error":
+        assert "FRAG review cleanup failed" in caplog.text
 
 
 def test_existing_unrelated_state_is_refused(tmp_path):

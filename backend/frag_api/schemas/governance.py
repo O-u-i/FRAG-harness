@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from frag_api.schemas.context_source import ApiModel
 
-HOST_VERSION = "1.16.0"
+HOST_VERSION = "1.17.0"
 
 
 class FrozenModel(ApiModel):

@@ -19,6 +19,8 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from frag_api.codex_host import CodexHost
 from frag_api.codex_mcp import create_server
 from frag_api.codex_protocol import MAX_WIRE_BYTES, open_identity, project_paths, publish_endpoint
+from frag_api.errors import PluginValidationError
+from frag_api.fc_connection import ensure_bundled_reader
 from frag_api.fc_reader import FC_API_VERSION, FC_VERSION, install_fc
 from frag_api.main import create_app
 
@@ -52,7 +54,8 @@ def fc_service(monkeypatch):
         if request.headers['authorization'].removeprefix('Bearer ') not in controls['tokens']:
             return httpx.Response(401, json={})
         if path == '/api/v3/health':
-            value = {'status':'ok', 'service':'finance-core', 'apiVersion':controls['apiVersion']}
+            value = {'status': 'ok', 'service': 'finance-core', 'serviceVersion': '3.14.2',
+                     'apiVersion': controls['apiVersion'], 'supportedApiVersions': [FC_API_VERSION]}
         elif path == '/api/v3/access-token-self':
             value = {'data': {'actorKind':'token', 'status':'active', 'workspaceIds':[controls['vault']],
                 'scopes':controls['scopes'], 'readGrant':controls['grant']}}
@@ -96,7 +99,7 @@ def auth_scope(api, records, *, revision=0, workspace='synthetic', connection=No
         'fcSelection':{'workspaceId':workspace,'recordIds':records}, 'connectionRevision':connection})
 
 
-@pytest.mark.parametrize('change', ['extra-key','duplicate-key','remote-url','two-vaults','duplicate-vault','large','bad-shape'])
+@pytest.mark.parametrize('change', ['extra-key','duplicate-key','remote-url','two-vaults','duplicate-vault','large','bad-shape','deep'])
 def test_invalid_import_refuses_before_http(fc_case, change):
     state, _, _, calls, _ = fc_case
     text = config()
@@ -107,6 +110,7 @@ def test_invalid_import_refuses_before_http(fc_case, change):
     if change == 'duplicate-vault': text = text.replace('{"synthetic":[]}', '{"synthetic":[],"synthetic":[]}')
     if change == 'large': text += '#' * 16384
     if change == 'bad-shape': text = text.replace('[]', 'null')
+    if change == 'deep': text = text.replace('[]', '[' * 3000 + ']' * 3000)
     with TestClient(create_app(state, 'x'*64), headers=AUTH) as api:
         response = import_fc(api, text)
         assert response.status_code == 409 and SECRET not in response.text
@@ -352,8 +356,37 @@ def test_individually_approved_portfolio_review_preserves_fc_pnl_and_unknowns(fc
         assert api.post('/api/tools/frag_fc_read',json=read).status_code == 403
 
 
-@pytest.mark.parametrize('disabled', [False, True])
-@pytest.mark.parametrize('legacy_version', ['1.9.0', '1.10.0'])
+@pytest.mark.parametrize('original', [
+    '{"enabled":true,"version":"1.14.0"}',
+    '{"enabled":true,"version":"1.12.1"}',
+    '{"enabled":true,"version":12}',
+    '{"enabled":false,"enabled":true,"version":"1.12.0"}',
+    '{"enabled":true,"version":"1.12.0","unexpected":true}',
+])
+def test_host_declines_unknown_reader_or_ambiguous_pointer_without_touching_state(tmp_path, fc_archive, original):
+    archive = tmp_path / f'resources/finance-core/finance-core-frag-plugin-v{FC_VERSION}.zip'
+    archive.parent.mkdir(parents=True)
+    shutil.copyfile(fc_archive, archive)
+    state = tmp_path / 'state'
+    pointer = state / 'plugins/finance-core/current.json'
+    pointer.parent.mkdir(parents=True)
+    pointer.write_text(original)
+    private = state / 'fc.env'
+    private.write_text('synthetic-unchanged')
+    with pytest.raises(PluginValidationError, match='reader pointer'):
+        ensure_bundled_reader(tmp_path, state)
+    with TestClient(create_app(state, 'x' * 64, installation=tmp_path), headers=AUTH) as api:
+        assert api.get('/api/health').status_code == 200
+        assert api.post('/api/manage/fc-connection-check', json={}).status_code == 409
+        assert import_fc(api).status_code == 409
+    assert pointer.read_text() == original and private.read_text() == 'synthetic-unchanged'
+    assert not (pointer.parent / 'versions').exists()
+
+
+@pytest.mark.parametrize('disabled,legacy_version', [
+    (False, '1.9.0'), (False, '1.10.0'), (False, '1.12.0'),
+    (True, '1.9.0'), (True, '1.10.0'), (True, '1.14.0'),
+])
 def test_first_host_start_prepares_bundled_pinned_reader_without_credentials_or_financial_reads(tmp_path, fc_archive, disabled, legacy_version):
     installation, project, state = (tmp_path / name for name in ('installation', 'project', 'state'))
     for path in (installation, project, state):
@@ -384,7 +417,7 @@ def test_first_host_start_prepares_bundled_pinned_reader_without_credentials_or_
                 time.sleep(.1)
             else:
                 pytest.fail('Owned synthetic Host did not become ready.')
-            assert api.get('/api/health').json()['serviceVersion'] == '1.16.0'
+            assert api.get('/api/health').json()['serviceVersion'] == '1.17.0'
             overview = api.post('/api/manage/overview', json={}).json()
             assert overview['runs'] == []
             assert overview['fcState'] == ('not_installed_or_disabled' if disabled else 'connection_required')

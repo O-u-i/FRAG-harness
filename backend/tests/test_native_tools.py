@@ -1,4 +1,5 @@
 from conftest import approval
+from contextlib import closing
 from pathlib import Path
 import json
 import sqlite3
@@ -82,7 +83,7 @@ def test_memory_manual_review_pins_and_legacy_are_readonly(setup):
     assert tools.memory.records()[-1].id == active.id
     with pytest.raises(PolicyRejectedError):
         tools.memory.revise('legacy', MemoryRevisionRequest(version=legacy.version, text='Not permitted'))
-    with sqlite3.connect(tools.repository.path) as db:
+    with closing(sqlite3.connect(tools.repository.path)) as db:
         assert db.execute('SELECT record FROM runs WHERE id="old"').fetchone()[0] == body
 
 
@@ -92,7 +93,7 @@ def test_private_api_strict_input_no_old_routes(setup):
     auth = {'authorization':'Bearer '+'x'*64}
     assert client.get('/api/health').status_code == 403
     assert client.get('/api/health', headers={**auth,'origin':'https://untrusted.example'}).status_code == 403
-    assert client.get('/api/health', headers=auth).json()['serviceVersion'] == '1.16.0'
+    assert client.get('/api/health', headers=auth).json()['serviceVersion'] == '1.17.0'
     for body in ['{"query":"apples","query":"other"}', '{"query":"apples","topK":NaN}', '{"query":"apples","path":"../secret"}']:
         assert client.post('/api/tools/frag_search', headers=auth, content=body).status_code == 422
     assert client.post('/api/manage/source-save', headers=auth, json={'id':'bad','root':'invalid','approved':1}).status_code == 422
@@ -218,7 +219,7 @@ def test_expired_preview_cannot_be_completed(setup, monkeypatch):
 def test_legacy_receipt_decodes_without_reactivating_c(setup):
     _, _, _, app = setup
     from frag_api.schemas.workflow import WorkflowReceipt
-    from frag_api.services.workflow_budget import WorkflowBudget
+    from synthetic.workflow_budget import WorkflowBudget
     receipt = WorkflowReceipt(id='a'*32, ruleVersion='recommendation-bounded-review-v1',
         revision=1, stage='finished', status='refused', reasonCode='REVIEW_MISSING',
         createdAt='2026-10-20T00:00:00+00:00', updatedAt='2026-10-20T00:00:01+00:00', budget=WorkflowBudget().snapshot())
@@ -267,6 +268,43 @@ def test_redaction_handles_legacy_secret_fields_and_quoted_source_keys():
     from frag_api.services.runtime_policy import redact, redact_value
     assert 'synthetic-private-value' not in redact('{"api_key":"synthetic-private-value"}')
     assert redact_value({'nested':{'authorization':'synthetic-private-value'}})['nested']['authorization']=='[REDACTED_SECRET]'
+
+
+def test_named_credentials_are_masked_in_text_and_structured_fields():
+    from frag_api.services.runtime_policy import ordered_secrets, redact, redact_value
+
+    for name in ('FINANCE_CORE_PLUGIN_READ_TOKEN', 'FRAG_EXTENSION_TOKEN', 'readToken'):
+        assert 'synthetic-private' not in redact(f'{name}=synthetic-private')
+        assert 'synthetic-private' not in redact(json.dumps({name: 'prefix " synthetic-private'}))
+        assert redact_value({name: 'synthetic-private'})[name] == '[REDACTED_SECRET]'
+    assert redact('Bearer synthetic-private-value') == '[REDACTED_SECRET]'
+    value = 'synthetic-user@example.invalid:private-tail'
+    assert redact(value, ordered_secrets('synthetic-user', value)) == '[REDACTED_SECRET]'
+    assert redact_value({'readGrant': 'reviewed', 'tokenCount': 14}) == {'readGrant': 'reviewed', 'tokenCount': 14}
+
+
+def test_heading_and_body_redaction_before_windowing_and_persistence(setup):
+    root, tools, _, _ = setup
+    (root / 'a.md').write_text(
+        '# apples FINANCE_CORE_PLUGIN_READ_TOKEN=synthetic-headingmarker\n'
+        'FRAG_EXTENSION_TOKEN=synthetic-bodymarker\nA public result.\n', encoding='utf8')
+    index = tools.index('kb')
+    index.build()
+    assert index.search('headingmarker', 10)[0] == []
+    assert index.search('bodymarker', 10)[0] == []
+    with closing(sqlite3.connect(index.repository.path)) as db:
+        for table in ('rag_parents', 'rag_chunks', 'rag_chunks_fts'):
+            assert 'marker' not in str(db.execute(f'SELECT * FROM {table}').fetchall())
+    pack = search(tools, 'apples ' + 'x' * 64)
+    saved = tools.repository.get(pack['runId']).model_dump_json()
+    assert 'A public result' in saved and '[REDACTED_SECRET]' in saved
+    assert 'marker' not in saved and 'x' * 64 not in saved
+    with closing(sqlite3.connect(index.repository.path)) as db, db:
+        db.execute("UPDATE rag_documents SET chunk_strategy_version='markdown-hierarchy-v2'")
+    assert index.status()['state'] == 'stale'
+    with pytest.raises(RagIndexStaleError):
+        index.search('apples', 10)
+    assert index.build()['state'] == 'ready'
 
 
 def test_restart_only_marks_new_prepared_deliveries_never_legacy(setup):
@@ -328,6 +366,35 @@ def test_historical_memory_content_versions_are_derived_without_row_rewrites(set
     assert tools.memory.records()[0].content_version == 2
     with tools.repository.connection() as db:
         assert before == db.execute('SELECT record FROM memory_versions WHERE id=? ORDER BY version',(active.id,)).fetchall()
+
+
+def test_memory_overview_batches_histories_and_native_provenance_in_one_snapshot(setup, monkeypatch):
+    from contextlib import contextmanager
+
+    _, tools, _, _ = setup
+    tools.index('kb').build()
+    pack = search(tools)
+    first, second = [tools.memory.candidate(MemoryCandidateRequest(runId=pack['runId'], text=text))
+                     for text in ('First', 'Second')]
+    with tools.repository.connection() as db:
+        tools.memory._insert(db, second.model_copy(update={'id': 'legacy', 'provenance_run_id': 'old'}))
+    tools.memory.revise(first.id, MemoryRevisionRequest(version=1, text='Edited'))
+    tools.memory.promote(first.id, MemoryPromotionRequest(version=2, reviewed=True, note='Reviewed'))
+    connect = tools.repository.connection
+    statements = []
+
+    @contextmanager
+    def traced():
+        with connect() as db:
+            db.set_trace_callback(statements.append)
+            yield db
+
+    monkeypatch.setattr(tools.repository, 'connection', traced)
+    result = tools.memory.overview()
+    assert [(r['id'], r['contentVersion'], r['legacyReadOnly']) for r in result] == [
+        (first.id, 2, False), ('legacy', 1, True), (second.id, 1, False)]
+    assert sum(sql.startswith('SELECT') for sql in statements) == 2
+    assert statements.count('COMMIT') == 1
 
 
 def test_memory_conflict_changes_keep_content_version_and_reject_stale_review(setup):

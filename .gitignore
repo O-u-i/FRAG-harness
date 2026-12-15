@@ -9,16 +9,11 @@ docs/architecture/*/*.visual-check.*
 backend/.pytest_cache/
 backend/**/__pycache__/
 tmp/
-.local-data/
-.local-index/
-.local-plugins/
-.local-runtime/
-.local-plan-b/
-.local-plan-e/
-.local-agent-context.json
-.local-guidance/
-.local-verification/
-.local-acceptance/
+.local-*
+.frag-codex-project
+active-mcp.json
+active-mcp.*.new
+.fc-import-*.tmp
 .pytest_cache/
 *.tsbuildinfo
 vite.config.js
@@ -47,7 +42,7 @@ vite-dev.err.log
 # Environment variables and secrets
 .env
 .env.*
-!.env.example
+*.env
 *.local
 *.secret
 *.secrets
@@ -80,15 +75,14 @@ vite-dev.err.log
 *.qif
 *.jsonl
 *.sqlite
+*.sqlite-*
+*.sqlite.*
 *.sqlite3
-*.sqlite3-wal
-*.sqlite3-shm
-*.sqlite3-backup
-*.sqlite3.bak
+*.sqlite3-*
+*.sqlite3.*
 *.db
-*.db-wal
-*.db-shm
-*.db-backup
+*.db-*
+*.db.*
 *.duckdb
 真实*
 个人*
@@ -142,7 +136,7 @@ local-sources/**
 !.env.example
 !README.md
 
-# Original versioned KB plugin release artifact (three files, no private data).
+# Reviewed light-only architecture diagrams.
 !docs/architecture/native-tools/*.svg
 
 # Only the matching delivery pair and checksum receipt belong in Git.

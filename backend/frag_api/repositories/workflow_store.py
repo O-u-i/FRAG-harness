@@ -14,13 +14,15 @@ class WorkflowStore:
         self.owner = owner
         with owner.connection() as db:
             db.execute("CREATE TABLE IF NOT EXISTS recommendation_receipts (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
-            for key, body in db.execute("SELECT id,record FROM recommendation_receipts").fetchall():
+            interrupted = []
+            for key, body in db.execute("SELECT id,record FROM recommendation_receipts"):
                 receipt = WorkflowReceipt.model_validate_json(body)
                 if receipt.status == "active":
                     recovered = WorkflowReceipt.model_validate({**receipt.model_dump(by_alias=True),
                         "revision": receipt.revision + 1, "updatedAt": utc_now(), "stage": "finished",
                         "status": "interrupted", "reasonCode": "INTERRUPTED_UNKNOWN"})
-                    db.execute("UPDATE recommendation_receipts SET record=? WHERE id=?", (recovered.model_dump_json(by_alias=True), key))
+                    interrupted.append((recovered.model_dump_json(by_alias=True), key))
+            db.executemany("UPDATE recommendation_receipts SET record=? WHERE id=?", interrupted)
 
     def save(self, receipt, *, expected_revision=0, revoke_unreleased=False):
         # Revalidate even a model_copy/constructed instance. Unknown fields never enter storage.

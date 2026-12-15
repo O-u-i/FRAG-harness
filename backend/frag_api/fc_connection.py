@@ -12,7 +12,10 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from frag_api.errors import PluginValidationError, PolicyRejectedError
-from frag_api.fc_reader import FC_INSTALLED_DIGEST, FC_VERSION, _checked_package, load_fc
+from frag_api.fc_reader import (
+    FC_INSTALLED_DIGEST, FC_PREDECESSORS, FC_VERSION, PLUGIN_ID,
+    _checked_package, install_fc, load_fc, reader_pointer,
+)
 from frag_api.request_spec import fingerprint, strict_json
 from frag_api.schemas.plugin import FC_ITEM_PATTERN, PUBLISHED_LIVING_BALANCE
 
@@ -99,7 +102,7 @@ def parse_configuration(text):
             raise PluginValidationError()
         values[KEYS[3]] = json.dumps(selection, separators=(',', ':'))
         return values
-    except (OSError, ValueError, UnicodeError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise PluginValidationError() from error
 
 
@@ -173,7 +176,7 @@ class FcConnection:
 
 def configured_reader(state):
     path = checked_file(state, must_exist=False)
-    if _checked_package(Path(state) / 'plugins', 'finance-core') is None or not path.exists():
+    if _checked_package(Path(state) / 'plugins', PLUGIN_ID) is None or not path.exists():
         return None
     values, stamp = read_configuration(state)
     return FcConnection(Path(state), values, stamp)
@@ -265,23 +268,18 @@ def authorized_records(options, selected):
 
 
 def ensure_bundled_reader(installation, state):
-    from frag_api.fc_reader import install_fc, _checked_package
+    root = Path(state) / 'plugins'
+    current = reader_pointer(root)
+    if current is not None and not current['enabled']:
+        return  # An explicit disable survives upgrades, even without a bundled archive.
     archive = Path(installation) / f'resources/finance-core/finance-core-frag-plugin-v{FC_VERSION}.zip'
     if not archive.is_file():
         raise PluginValidationError()
-    current = Path(state) / 'plugins/finance-core/current.json'
-    if current.exists():
-        if (any(node.is_symlink() or (node.exists() and getattr(node.lstat(), 'st_file_attributes', 0) & 0x400)
-                for node in (current, *current.parents)) or not current.is_file()
-                or current.stat().st_nlink != 1 or current.stat().st_size > 16 * 1024):
-            raise PluginValidationError()
-        value = json.loads(current.read_text('utf-8-sig'))
-        if not isinstance(value, dict) or set(value) != {'enabled', 'version'} or type(value['enabled']) is not bool:
-            raise PluginValidationError()
-        if value.get('enabled') is False:
-            return  # Preserve the explicit disable switch across upgrades.
-        if value.get('version') == FC_VERSION:
-            if _checked_package(Path(state) / 'plugins', 'finance-core') is None:
+    if current is not None:
+        if current['version'] == FC_VERSION:
+            if _checked_package(root, PLUGIN_ID) is None:
                 raise PluginValidationError()
             return
+        if current['version'] not in FC_PREDECESSORS:
+            raise PluginValidationError("Unsupported FC reader pointer; automatic downgrade refused.")
     install_fc(archive, Path(state))

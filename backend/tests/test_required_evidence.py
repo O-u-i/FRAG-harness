@@ -8,6 +8,7 @@ from frag_api.schemas.native import CompleteInput, FcInput, SearchInput, SourceP
 from frag_api.services.evidence_tools import EvidenceTools, MAX_PACK_BYTES
 from frag_api.request_spec import canonical_json
 from frag_api.fc_connection import catalog_id
+from frag_api.fc_reader import FC_VERSION
 from conftest import approval
 
 
@@ -15,7 +16,7 @@ from conftest import approval
 def tools(tmp_path):
     records = {"monthly-review:2025-03": {"text": "Three months, adjustments and completeness warnings", "revision": "a" * 64},
         }
-    reader = SimpleNamespace(version="1.12.0", digest="c" * 64, source_revision="d" * 64,
+    reader = SimpleNamespace(version=FC_VERSION, digest="c" * 64, source_revision="d" * 64,
         secret="synthetic-grant", workspace_id="sandbox", approval_binding="f" * 64, check_file=lambda: None,
         connection_options=lambda: {"workspace": {"id":"sandbox", "label":"Synthetic"},
             "items": [{"id": key, "label": key, "kind": key.split(":")[0], "segment": None}

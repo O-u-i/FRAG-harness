@@ -1,11 +1,12 @@
-# FRAG Evidence Tools 1.16.0
+# FRAG Evidence Tools 1.17.0
 
-**Archived integration.** This is the final retained VS Code build. New
-FRAG host development targets Windows Codex.
+**New VS Code feature development is paused.** Existing features remain
+available with the matching Host and VSIX. Windows Codex is the primary
+integration for new development.
 
 Registers `frag_search`, `frag_read`, `frag_fc_read` for the **main VS Code window's native Local Agent**, plus Settings/Runs/Memory Webview. It owns a loopback evidence backend, not a model bridge or Agent loop.
 
-Install matching `frag-host-1.16.0.zip` and `frag-bridge-1.16.0.vsix`. Set `frag.hostInstallation` only for a custom location; keep native model credentials/configuration in VS Code. Open one trusted local folder, authorize sources in **FRAG: Open Settings**, explicitly Build / Refresh, then enable tools in native chat.
+Install matching `frag-host-1.17.0.zip` and `frag-bridge-1.17.0.vsix`. Set `frag.hostInstallation` only for a custom location; keep native model credentials/configuration in VS Code. Open one trusted local folder, authorize sources in **FRAG: Open Settings**, explicitly Build / Refresh, then enable tools in native chat.
 
 The management header offers Dracula dark, Living light or system theme,
 Compact/Comfortable density, motion, visible Run count and developer JSON.

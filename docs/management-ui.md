@@ -1,4 +1,4 @@
-# Management UI · FRAG 1.16.0
+# Management UI · FRAG 1.17.0
 
 Open the project's [FRAG Review window](../integrations/codex/README.md) for
 **Settings**, **Runs**, and **Memory**. Keep it open while working in Windows
@@ -8,8 +8,8 @@ financial records.
 
 The Review window uses the active monitor's DPI. It does not block Windows
 screenshots, recordings, or screen sharing. Do not capture or share private
-previews. For archived VS Code commands, see the
-[rollback guide](../integrations/vscode/README.md).
+previews. For the equivalent VS Code commands, see the
+[VS Code guide](../integrations/vscode/README.md).
 
 ## Settings
 
@@ -18,9 +18,12 @@ previews. For archived VS Code commands, see the
   not accept wildcards and are the only way to include `.tex`. Save explicit
   authorization, then **Build / Refresh index**. **Check index** shows the
   current state and document/chunk counts. Existing files are never modified.
+  A change to index redaction can also require a refresh. After a file changes,
+  refresh and search again; a previous Search ID cannot authorize its new text.
 - **Finance Core:** import the full connection, check the Vault and select
   the exact subset. Item filters and **Selected only** do not change the
-  selection. Bulk selection covers current ordinary items, never report
+  selection. Switching to another connection clears the previous connection's
+  choices even when both refer to the same Vault. Bulk selection covers current ordinary items, never report
   windows or Portfolio Reviews. Published Living balances require an
   explicitly selected Living account in FC and a separately approved exact
   nonfuture date in FRAG. [Finance Core setup](finance-core-plugin-handoff.md).

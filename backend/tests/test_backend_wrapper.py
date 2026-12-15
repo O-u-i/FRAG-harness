@@ -22,7 +22,8 @@ def test_backend_wrapper_preserves_external_archive_options_and_selection(tmp_pa
     shutil.copyfile(source, scripts / source.name)
     # Isolate allocator effects too; the outer pytest owns all temporary files.
     (scripts / "maintain-tmp.ps1").write_text(
-        "param($NewRun, [switch]$Disposable, $OwnerProcessId, $CloseRun)\n"
+        "param($NewRun, [switch]$Disposable, $OwnerProcessId, $CloseRun, $ReserveMiB)\n"
+        "if ($NewRun -and $ReserveMiB -le 0) { throw 'Missing fixture reservation' }\n"
         "if ($NewRun) { $env:WRAPPER_TEST_RUN } else {\n"
         "Set-Content -LiteralPath (Join-Path $env:WRAPPER_TEST_RUN 'closed') -Value 'yes' }\n",
         encoding="utf8",
@@ -41,7 +42,8 @@ def test_backend_wrapper_preserves_external_archive_options_and_selection(tmp_pa
     for archive in archives:
         archive.write_bytes(b"synthetic path fixture, not a package")
     (tests / "test_probe.py").write_text(
-        "def test_selected(request):\n"
+        "def test_selected(request, tmp_path):\n"
+        "    (tmp_path / 'passed-fixture').write_text('synthetic')\n"
         f"    assert request.config.getoption('--fc-archive') == {str(archives[0])!r}\n"
         f"    assert request.config.getoption('--legacy-host') == {str(archives[1])!r}\n"
         "def test_other():\n    pass\n", encoding="utf8"
@@ -66,4 +68,5 @@ def test_backend_wrapper_preserves_external_archive_options_and_selection(tmp_pa
                             env=env, cwd=root, capture_output=True, text=True, timeout=60)
     assert (run / "closed").is_file(), result.stdout + result.stderr
     assert result.returncode == 0, result.stdout + result.stderr
+    assert not list(run.rglob('passed-fixture'))
     assert ("1 passed" if selected else "2 passed") in result.stdout

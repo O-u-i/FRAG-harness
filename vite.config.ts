@@ -8,9 +8,10 @@ export default defineConfig({
     fs: {
       strict: true,
       allow: ['src', 'node_modules', 'index.html'].map(path => fileURLToPath(new URL(path, import.meta.url))),
-      deny: ['.env', '.env.*', '*.{crt,pem,key}', '**/.git/**',
-        '**/{backend,local-sources,private,personal,imports,exports,real-data,.tmp,.agents,.codex,.local-runtime,.local-index,.local-plugins,.local-guidance,.local-acceptance}/**',
-        '**/AGENTS*.md', '*.{sqlite,sqlite3,db,csv,tsv,xls,xlsx}'],
+      deny: ['.env', '.env.*', '*.env', '*.{crt,pem,key}', '**/.git/**',
+        '**/{backend,local-sources,private,personal,imports,exports,real-data,.tmp,.agents,.codex}/**',
+        '**/.local-*/**', '.local-*', '.frag-codex-project', 'active-mcp.json', 'active-mcp.*.new', '.fc-import-*.tmp',
+        '**/AGENTS*.md', '*.{sqlite,sqlite3,db,csv,tsv,xls,xlsx}', '*.{sqlite,sqlite3,db}[-.]*'],
     },
   },
   build:{outDir:'.tmp/agents-dist',emptyOutDir:false},

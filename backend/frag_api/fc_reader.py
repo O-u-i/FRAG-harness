@@ -4,18 +4,23 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from types import ModuleType
+import stat
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from types import CodeType, ModuleType
 from typing import Callable
 
-
 from frag_api.errors import PluginValidationError
+from frag_api.request_spec import strict_json
 from frag_api.schemas.plugin import (
     PluginEvidenceRequest, PluginEvidenceResponse, PluginScopes, FcConnectionCatalog,
 )
 
 FC_VERSION = "1.13.0"
+# Released predecessor pointers eligible for automatic replacement, never for execution.
+FC_PREDECESSORS = frozenset(f"1.{minor}.0" for minor in range(13))
 FC_API_VERSION = "3.13.0"
 FC_ARCHIVE_SHA256 = "0067e79e241b7612f679d90a470d142267729ced05ab5a5792ac5975c77c24ae"
 FC_INSTALLED_DIGEST = "fe846600bbf5698601aef80e2b93dc8ddbfb1ab01028d48279ea2344862b7fe4"
@@ -23,13 +28,17 @@ PLUGIN_ID = "finance-core"
 PROTOCOL2_MIN_HOST_VERSION = "1.15.1"
 MAX_EVIDENCE_BYTES = 64 * 1024
 FILE_LIMITS = {"manifest.json": 64 * 1024, "adapter.py": 2 * 1024 * 1024, "ui.js": 5 * 1024 * 1024}
+MAX_POINTER_BYTES = 16 * 1024
 
 
 def _is_reparse_point(path: Path) -> bool:
     try:
-        return path.is_symlink() or bool(path.lstat().st_file_attributes & 0x400)
-    except (AttributeError, OSError):
+        info = path.lstat()
+    except FileNotFoundError:
         return False
+    except OSError as error:
+        raise PluginValidationError("Cannot validate the FC reader path.") from error
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 @dataclass(frozen=True)
@@ -106,34 +115,41 @@ class FcReader:
             raise PluginValidationError() from error
 
 
-def _read_json(path: Path) -> dict:
+def reader_pointer(root: Path) -> dict | None:
+    path = root / PLUGIN_ID / "current.json"
+    if any(_is_reparse_point(node) for node in (path, *path.parents, path.parent / "versions")):
+        raise PluginValidationError("Unsafe FC reader pointer path.")
     try:
-        value = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as error:
-        raise PluginValidationError() from error
-    if not isinstance(value, dict):
-        raise PluginValidationError()
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise PluginValidationError("Cannot inspect the FC reader pointer.") from error
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_POINTER_BYTES:
+        raise PluginValidationError("Unsafe FC reader pointer file.")
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_POINTER_BYTES + 1)
+        if len(raw) > MAX_POINTER_BYTES:
+            raise PluginValidationError("Oversized FC reader pointer.")
+        value = strict_json(raw.decode("utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as error:
+        raise PluginValidationError("Invalid FC reader pointer JSON.") from error
+    if (not isinstance(value, dict) or set(value) != {"enabled", "version"}
+            or type(value["enabled"]) is not bool or not isinstance(value["version"], str)):
+        raise PluginValidationError("Invalid FC reader pointer fields.")
     return value
 
 
 def _checked_package(root: Path, plugin_id: str) -> tuple[dict, Path, str, dict[str, bytes]] | None:
     if plugin_id != PLUGIN_ID:
         raise PluginValidationError()
-    current_path = root / plugin_id / "current.json"
-    if not current_path.is_file():
+    current = reader_pointer(root)
+    if current is None or not current["enabled"]:
         return None
-    if any(_is_reparse_point(path) for path in (root, root / plugin_id, root / plugin_id / "versions", current_path)):
-        raise PluginValidationError()
-    if current_path.stat().st_size > 16 * 1024:
-        raise PluginValidationError()
-    current = _read_json(current_path)
-    if not isinstance(current.get("enabled"), bool):
-        raise PluginValidationError()
-    if not current["enabled"]:
-        return None
-    version = current.get("version")
+    version = current["version"]
     if version != FC_VERSION:
-        raise PluginValidationError()
+        raise PluginValidationError("FC reader pointer does not match the pinned Host.")
     directory = (root / plugin_id / "versions" / version).resolve()
     if _is_reparse_point(root / plugin_id / "versions" / version) or not directory.is_relative_to(root.resolve()) or not directory.is_dir():
         raise PluginValidationError()
@@ -147,6 +163,9 @@ def _checked_package(root: Path, plugin_id: str) -> tuple[dict, Path, str, dict[
     contents = {name: (directory / name).read_bytes() for name in FILE_LIMITS}
     if any(len(data) > FILE_LIMITS[name] for name, data in contents.items()):
         raise PluginValidationError()
+    digest = hashlib.sha256(b"\0".join(contents[name] for name in sorted(FILE_LIMITS))).hexdigest()
+    if digest != FC_INSTALLED_DIGEST:
+        raise PluginValidationError()
     try:
         manifest = json.loads(contents["manifest.json"].decode("utf-8-sig"))
     except (UnicodeError, ValueError) as error:
@@ -156,19 +175,15 @@ def _checked_package(root: Path, plugin_id: str) -> tuple[dict, Path, str, dict[
     protocol = manifest.get("protocolVersion")
     if manifest.get("id") != plugin_id or type(protocol) is not int or protocol != 2:
         raise PluginValidationError()
-    minimum = PROTOCOL2_MIN_HOST_VERSION
-    if manifest.get("version") != version or manifest.get("minHostVersion") != minimum:
+    if manifest.get("version") != version or manifest.get("minHostVersion") != PROTOCOL2_MIN_HOST_VERSION:
         raise PluginValidationError()
-    if plugin_id == PLUGIN_ID and manifest.get("fcApiVersion") != FC_API_VERSION:
+    if manifest.get("fcApiVersion") != FC_API_VERSION:
         raise PluginValidationError()
-    if protocol == 2:
-        allowed = {"id", "name", "protocolVersion", "version", "minHostVersion", "capabilities", "files"}
-        if plugin_id == PLUGIN_ID:
-            allowed.add("fcApiVersion")
-        if (set(manifest) != allowed or not isinstance(manifest.get("name"), str)
-                or not manifest["name"] or len(manifest["name"]) > 100
-                or manifest.get("capabilities") != ["evidence.read"]):
-            raise PluginValidationError()
+    allowed = {"id", "name", "protocolVersion", "version", "minHostVersion", "capabilities", "files", "fcApiVersion"}
+    if (set(manifest) != allowed or not isinstance(manifest.get("name"), str)
+            or not manifest["name"] or len(manifest["name"]) > 100
+            or manifest.get("capabilities") != ["evidence.read"]):
+        raise PluginValidationError()
     files = manifest.get("files")
     if not isinstance(files, dict) or set(files) != {"ui.js", "adapter.py"}:
         raise PluginValidationError()
@@ -178,10 +193,13 @@ def _checked_package(root: Path, plugin_id: str) -> tuple[dict, Path, str, dict[
             raise PluginValidationError()
         if hashlib.sha256(contents[name]).hexdigest() != expected.lower():
             raise PluginValidationError()
-    digest = hashlib.sha256(b"\0".join(contents[name] for name in sorted(FILE_LIMITS))).hexdigest()
-    if digest != FC_INSTALLED_DIGEST:
-        raise PluginValidationError()
     return manifest, directory, digest, contents
+
+
+@lru_cache(maxsize=1)
+def _compiled_adapter(source: bytes) -> CodeType:
+    """Reuse only verified official code. Never share a module or its connection settings."""
+    return compile(source, "<finance-core/adapter.py>", "exec")
 
 
 def load_fc(root: Path, configuration: dict[str, str] | None = None) -> FcReader | None:
@@ -190,12 +208,11 @@ def load_fc(root: Path, configuration: dict[str, str] | None = None) -> FcReader
     if package is None:
         return None
     manifest, directory, digest, contents = package
-    protocol = manifest["protocolVersion"]
     adapter_path = directory / "adapter.py"
     module = ModuleType(f"frag_plugin_{plugin_id.replace('-', '_')}")
     module.__file__ = str(adapter_path)
     try:
-        exec(compile(contents["adapter.py"], str(adapter_path), "exec"), module.__dict__)
+        exec(_compiled_adapter(contents["adapter.py"]), module.__dict__)
         if configuration is not None:
             module.configure_connection(configuration)
         reader = module.read_evidence_request
@@ -203,7 +220,7 @@ def load_fc(root: Path, configuration: dict[str, str] | None = None) -> FcReader
         revision_reader = module.source_revision
     except Exception as error:
         raise PluginValidationError() from error
-    if not callable(reader) or not callable(revision_reader) or (protocol == 2 and not callable(scope_reader)):
+    if not callable(reader) or not callable(revision_reader) or not callable(scope_reader):
         raise PluginValidationError()
     try:
         source_revision = revision_reader()
@@ -240,17 +257,26 @@ def install_fc(archive: Path, state: Path):
     current = root / PLUGIN_ID / "current.json"
     if any(_is_reparse_point(path) for path in (directory, *directory.parents, current)):
         raise PluginValidationError()
-    if current.exists() and (not current.is_file() or current.stat().st_nlink != 1 or current.stat().st_size > 16 * 1024):
+    if current.exists() and (not current.is_file() or current.stat().st_nlink != 1 or current.stat().st_size > MAX_POINTER_BYTES):
         raise PluginValidationError()
     if directory.exists():
-        if set(p.name for p in directory.iterdir()) != set(contents) or any(_is_reparse_point(directory/name) or (directory/name).read_bytes() != value for name,value in contents.items()):
+        if {p.name for p in directory.iterdir()} != set(contents):
             raise PluginValidationError()
+        for name, value in contents.items():
+            path = directory / name
+            if (_is_reparse_point(path) or not path.is_file()
+                    or path.stat().st_size != len(value) or path.read_bytes() != value):
+                raise PluginValidationError()
     else:
         directory.mkdir(parents=True)
         for name, value in contents.items():
             (directory / name).write_bytes(value)
-    # Token/record configuration is separate; installation grants no read scope.
-    current.write_text(json.dumps({"enabled": True, "version": FC_VERSION}), encoding="utf8")
+    # A failed write must not truncate a working pointer. Installation grants no read scope.
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=current.parent,
+                           prefix=".fc-reader-", delete_on_close=False) as pending:
+        json.dump({"enabled": True, "version": FC_VERSION}, pending)
+        pending.close()
+        Path(pending.name).replace(current)
     _checked_package(root, PLUGIN_ID)
 
 

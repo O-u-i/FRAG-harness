@@ -1,4 +1,4 @@
-"""Model-free shared reservations. Synthetic tariffs are NOT provider guarantees."""
+"""Model-free test reservations. Synthetic tariffs are NOT provider guarantees."""
 from dataclasses import dataclass
 from threading import RLock
 from time import monotonic

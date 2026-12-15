@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { FinanceCoreFields, draftFcSelection, validateFcSelection, type FcCatalog } from './finance-core';
+import { FinanceCoreFields, draftFcSelection, draftFcSource, validateFcSelection, type FcCatalog } from './finance-core';
 
 const catalog:FcCatalog = {schemaVersion:1,workspace:{id:'synthetic',label:'Synthetic sandbox',kind:'sandbox'},
   readGrant:{mode:'all',itemIds:[]},selectedRecordIds:[],items:[
@@ -48,7 +48,7 @@ test('an unrelated Vault selection is not silently rebound or displayed as autho
 test('economic and monthly reports retain explicit required dates and whole-Vault scope',()=>{
  const reports:FcCatalog={...catalog,items:[
   {id:'report:economic-evidence',label:'Economic evidence',kind:'report',segment:null},
-  {id:'report:monthly-review',label:'Monthly review',kind:'report',segment:null}]};
+  {id:'report:monthly-review',label:'Monthly review',kind:'report',segment:'investment'}]};
  const html=renderToStaticMarkup(<FinanceCoreFields catalog={reports} selection={{workspaceId:'synthetic',recordIds:['economic-evidence:2026-08-18:2026-12-31','monthly-review:2026-07']}} busy={false} perform={async()=>{}} onChange={()=>{}}/>);
  for(const label of ['Whole Vault','Balances as of','Obligations through','Final completed month','value="2026-08-18"','min="2026-08-18"','value="2026-12-31"','type="month"','value="2026-07"']) expect(html).toContain(label);
  expect(html.match(/required=""/g)).toHaveLength(3);
@@ -66,13 +66,28 @@ test('more than ten selections are supported; busy disables financial controls',
  expect(paused.match(/disabled=""/g)).toHaveLength(14);
 });
 
+test('a full catalog validates and renders without scanning every item for each selection',()=>{
+ let idReads=0;
+ const ids=Array.from({length:500},(_,index)=>'account:'+index.toString(16).padStart(32,'0'));
+ const full:FcCatalog={...catalog,readGrant:{mode:'selected',itemIds:ids},
+  items:ids.map((id,index)=>({get id(){idReads++;return id;},kind:'account',segment:'living',label:'Synthetic '+index}))};
+ const selection={workspaceId:'synthetic',recordIds:ids.map(id=>'finance-item:'+id)};
+ expect(validateFcSelection(selection,full)).toBeUndefined();
+ expect(idReads).toBeLessThanOrEqual(ids.length*2);
+ const html=renderToStaticMarkup(<FinanceCoreFields catalog={full} selection={selection} busy={false} perform={async()=>{}} onChange={()=>{}}/>);
+ expect(html.match(/checked=""/g)).toHaveLength(500);
+ expect(html).toContain('Selection limit reached');
+ expect(html).not.toContain('Exact published date');
+ expect(validateFcSelection(selection,{...full,items:full.items.slice(0,-1)})).toContain('outside');
+});
+
 test('rendering names and selections never prefetches financial evidence or changes authorization',()=>{
  const perform=()=>{throw new Error('Unexpected fetch');}, onChange=()=>{throw new Error('Unexpected selection change');};
  expect(()=>renderToStaticMarkup(<FinanceCoreFields catalog={catalog} busy={false} perform={perform} onChange={onChange}/>)).not.toThrow();
 });
 
 const validationCatalog:FcCatalog={...catalog,items:[...catalog.items,
- {id:'report:monthly-review',label:'Monthly review',kind:'report',segment:null},
+ {id:'report:monthly-review',label:'Monthly review',kind:'report',segment:'investment'},
  {id:'report:economic-evidence',label:'Economic evidence',kind:'report',segment:null}]};
 const validate=(recordIds:string[],workspaceId='synthetic')=>validateFcSelection({workspaceId,recordIds},validationCatalog,'2026-10-19');
 
@@ -116,6 +131,23 @@ test('an explicitly selected Portfolio Review is valid, but a different connecti
  expect(draftFcSelection(updated,saved)).toEqual(saved);
  expect(draftFcSelection({...updated,approvalCurrent:false},saved).recordIds).toEqual([]);
  expect(draftFcSelection({...updated,items:catalog.items},saved).recordIds).toEqual([]);
+});
+
+test('returning through the sidebar cannot restore a previous connection’s selections for the same Vault',()=>{
+ const review='portfolio-review:'+'b'.repeat(64);
+ const connection:FcCatalog={...catalog,approvalCurrent:false,readGrant:{mode:'selected',itemIds:[catalog.items[0].id,review,catalog.items[1].id]},
+   items:[...catalog.items,{id:review,kind:'portfolio-review',label:'Review',segment:'investment'}]};
+ const saved={revision:4,enabled:true,fcSelection:{workspaceId:catalog.workspace.id,recordIds:[
+   'finance-item:'+review,'published-living-balance:'+catalog.items[0].id+':2026-08-18','month-to-date:2026-08-18'
+ ]}};
+ for(const entry of ['connection','sidebar'] as const) {
+   const draft=draftFcSource(saved,connection,entry);
+   expect(draft).toEqual({...saved,fcSelection:{workspaceId:catalog.workspace.id,recordIds:[]}});
+   expect(draftFcSource(saved,{...connection,approvalCurrent:true},entry)).toEqual(saved);
+ }
+ const disabled={...saved,enabled:false,fcSelection:null};
+ expect(draftFcSource(disabled,connection,'sidebar')).toEqual(disabled);
+ expect(draftFcSource(disabled,connection,'connection').enabled).toBe(true);
 });
 
 test('an exact published Living date is approved separately from ordinary account facts',()=>{

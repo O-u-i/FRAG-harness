@@ -1,18 +1,21 @@
-# Finance Core reader · FRAG 1.16.0
+# Finance Core reader · FRAG 1.17.0
 
-FRAG 1.16.0 consumes Finance Core **3.14.0 / API 3.13.0** through the official
-**reader 1.13.0 / protocol 2**. The added read for an exact published Living
-balance uses existing schema 4 records. The Host bundles the exact reader and
-prepares it without granting access. FRAG also works without Finance Core.
+FRAG 1.17.0 reads Finance Core **3.14.2 / API 3.13.0** through the official
+**reader 1.13.0 / protocol 2**. The FC app version and reader version are
+different: the reader requires API 3.13.0 from `/api/v3/health`. The Host
+prepares the bundled reader without granting access. FRAG also works without
+Finance Core.
 
 ## Install and connect
 
-1. Prepare the [Codex project with `-EnableFinanceCore`](../integrations/codex/README.md#optional-finance-core). Start the standalone Finance Core app. Use a synthetic connection until the Codex desktop gate passes.
+1. Prepare the [Codex project with `-EnableFinanceCore`](../integrations/codex/README.md#optional-finance-core). Start the standalone Finance Core app. Use synthetic connections for development. Real Vault checks are separate and user-operated.
 2. In FC **Settings → Read-only connections → New connection**, choose one Vault and a read ceiling, then create the connection. Use **Copy FRAG configuration** to save the complete export to a private UTF-8 file. Reopen a reveal-enabled connection under **Issued access** if necessary.
 3. In the project's **FRAG Review → Settings → Finance Core → Connection setup**, choose **Import connection…** and select that file. The export already includes the Workspace ID, token and loopback endpoints. Do not paste it in Chat or type individual variables into FRAG.
 4. Review the Vault and FC grant in FRAG Settings. Select the smaller subset, check the approval box, then **Save authorization**. Use **Select current ordinary items** only if that whole set is intended. Reports need exact dates, and each Portfolio Review needs explicit selection on both sides. No FC index build is needed.
 
-For the archived VS Code import steps, see the [rollback guide](../integrations/vscode/README.md#optional-finance-core).
+For VS Code, follow the [VS Code import steps](../integrations/vscode/README.md#optional-finance-core).
+Existing functionality is retained; new VS Code development is paused.
+Import separately for each host. Do not share project state or copy credentials between hosts.
 
 Import checks FC health, token scope, the one active Vault and catalog
 metadata before replacing the project-private `fc.env`. It does not prefetch
@@ -43,11 +46,13 @@ grant, source revision or record content can invalidate a pending handoff.
 The confirmed payload and live authorization are checked again before delivery.
 FC's `all`, `living`, `investment` and `selected` grants are ceilings for one
 Vault. Report permissions apply to the named aggregate, not just checked accounts.
+FC lists the two Journal reports under Investment, not Living. Whole-Vault
+economic evidence requires `all` or a separate `selected` report grant.
 
 | Record | Evidence and limits |
 | --- | --- |
 | `finance-item:account:<id>` | FC account metadata, recorded balance observations with amount, currency, date and confirmation, plus the selected account's scoped posting lines/repayment facts where available. Posting lines do not establish a current balance, and are not whole Journal entries. |
-| `published-living-balance:account:<id>:YYYY-MM-DD` | One recorded decimal amount and original currency from the effective published Living record on that date, with source record and revision. FC requires an explicitly selected Living account. FRAG requires separate approval of the exact date; ordinary account selection does not grant it. No draft, nearby date, transactions or other accounts. |
+| `published-living-balance:account:<id>:YYYY-MM-DD` | One recorded decimal amount and original currency from the effective published Living record on that date, with source record and revision. FC requires schema 4 and an explicitly selected Living account. FRAG requires separate approval of the exact date; ordinary account selection does not grant it. No draft, nearby date, transactions or other accounts. |
 | `finance-item:portfolio-review:<receipt-id>` | Individually approved review receipt, review/checkpoint context, and FC-computed holdings and P&L for its dated scope. A missing quote or result stays unknown; review checkpoint counts are not an investment goal completion percentage. |
 | `monthly-review:YYYY-MM` | Whole Journal summary for a completed anchor month and its two predecessors. Recorded cash movement and recognized income/expense are distinct. |
 | `month-to-date:YYYY-MM-DD` | Whole Journal summary for that month's first day through the exact approved cutoff. Partial month, posted activity only; unrecorded days are unknown. |
@@ -77,13 +82,24 @@ completeness.
 
 ## Integrity and rollback
 
-Reader 1.13.0 requires minimum Host 1.15.1; use the matching 1.16.0 build for
+Reader 1.13.0 requires minimum Host 1.15.1; use the matching 1.17.0 build for
 this workflow. The archive SHA-256 is
 `0067e79e241b7612f679d90a470d142267729ced05ab5a5792ac5975c77c24ae`.
 The installed three-file digest is
 `fe846600bbf5698601aef80e2b93dc8ddbfb1ab01028d48279ea2344862b7fe4`.
 FRAG checks the exact package before execution and reads; `ui.js` is verified
 but not mounted. No floating version or unrestricted legacy-token fallback.
+Only the compiled official adapter code is reused. Each load rechecks the
+installed files and creates a separate module with private connection settings.
+Live grant, record and revision checks still run before delivery.
+
+On startup, the Host can replace an enabled pointer to a released predecessor
+(`1.0.0` through `1.12.0`, patch zero) with the pinned reader. It preserves old
+version directories and leaves disabled readers alone. If a newer, unknown,
+or malformed `plugins/finance-core/current.json` blocks startup of the reader,
+core tools remain available. For `FC_ARTIFACT_OR_CONFIG_INVALID`, check the
+matching Host and reader versions before reimporting a connection. Do not
+delete the pointer or edit credentials to force a downgrade.
 
 To stop FC evidence, uncheck **Enable this source** and save, or revoke the
 grant in FC **Issued access**. Completed history is retained. Before a

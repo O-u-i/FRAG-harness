@@ -1,6 +1,6 @@
 # Architecture artifacts
 
-The [native evidence workflow](native-tools/workflow.html), [editable JSON](native-tools/workflow.json), and [README SVG](native-tools/workflow.svg) describe the shared handoff for the Codex candidate and retained VS Code adapter.
+The [native evidence workflow](native-tools/workflow.html), [editable JSON](native-tools/workflow.json), and [README SVG](native-tools/workflow.svg) describe the shared handoff in FRAG 1.17.0. Windows Codex is the primary host. VS Code keeps its existing features; new VS Code feature development is paused.
 
 The native agent chooses tools. FRAG checks scope and prepares a redacted
 byte-bounded pack. Codex's `stdio` invocation waits for approval in the

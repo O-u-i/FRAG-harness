@@ -22,6 +22,34 @@ def test_hash_and_extraction_use_one_byte_snapshot_even_if_path_changes(source_r
     assert hashlib.sha256(path.read_bytes()).hexdigest() != result.source.sha256
 
 
+@pytest.mark.parametrize("truncated", [False, True])
+def test_snapshot_reads_only_the_recorded_size_plus_a_growth_probe(source_root, monkeypatch, truncated):
+    path = source_root / "evidence.md"
+    original = path.read_bytes()
+    open_path = Path.open
+    requested = []
+
+    def tracked_open(path, mode):
+        handle = open_path(path, mode)
+        read = handle.read
+
+        def tracked_read(size):
+            requested.append(size)
+            return read(len(original) - 1 if truncated else size)
+
+        handle.read = tracked_read
+        return handle
+
+    service = ContextSourceService(source_root)
+    monkeypatch.setattr(Path, "open", tracked_open)
+    if truncated:
+        with pytest.raises(ContextSourceError, match="changed"):
+            service.read_snapshot("evidence.md")
+    else:
+        assert service.read_snapshot("evidence.md")[1] == original
+    assert requested == [len(original) + 1]
+
+
 def test_markdown_preamble_and_fenced_heading_keep_selectable_provenance(source_root):
     text = "---\ntitle: Synthetic\n---\nPreamble fact.\n# Finding\n```text\n# Example only\n```\nReal limitation.\n## Detail\nQualified fact."
     (source_root / "evidence.md").write_text(text, encoding="utf-8")
@@ -139,16 +167,33 @@ def test_snapshot_rejects_hardlinks_to_unapproved_files(source_root, tmp_path):
         ContextSourceService(source_root).read_snapshot("linked.txt")
 
 
-def test_git_privacy_gate_rejects_new_private_state(tmp_path):
+def test_git_privacy_gate_rejects_new_private_state(tmp_path, monkeypatch):
     import subprocess
+    for name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'):
+        monkeypatch.delenv(name, raising=False)
     script = Path(__file__).resolve().parents[2] / "scripts/check-repository-safety.mjs"
     subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
     result = subprocess.run(["node", str(script)], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    for name in [".local-guidance/plan.md", "local-sources/private-note.md", "fc.env", "nested/AGENTS.md"]:
+    for name in [".local-guidance/plan.md", "local-sources/private-note.md", "fc.env", "nested/AGENTS.md",
+                 "active-mcp.json", "nested/active-mcp.123.new", ".frag-codex-project", "nested/.fc-import-123.tmp",
+                 "runtime.sqlite-wal", "runtime.sqlite3.owner.lock", "runtime.db-journal", ".github/skills/local/SKILL.md"]:
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("Synthetic privacy regression fixture.", encoding="utf-8")
         result = subprocess.run(["node", str(script)], cwd=tmp_path, capture_output=True, text=True)
         assert result.returncode != 0 and name in result.stderr
         target.unlink()
+
+    # A clean-looking working copy must not hide a different staged blob.
+    staged = tmp_path / 'connection example.txt'
+    marker = 'unpublished-test-marker'
+    staged.write_text('FINANCE_CORE_PLUGIN_READ_TOKEN=' + marker, encoding='utf-8')
+    subprocess.run(['git', 'add', '--', staged.name], cwd=tmp_path, check=True)
+    staged.write_text('FINANCE_CORE_PLUGIN_READ_TOKEN=synthetic-example', encoding='utf-8')
+    result = subprocess.run(['node', str(script)], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0 and staged.name + ' (index)' in result.stderr
+    assert marker not in result.stderr + result.stdout
+    subprocess.run(['git', 'add', '--', staged.name], cwd=tmp_path, check=True)
+    result = subprocess.run(['node', str(script)], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

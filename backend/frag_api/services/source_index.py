@@ -1,5 +1,4 @@
 """Explicitly refreshed, directory-scoped multi-file FTS evidence."""
-import json
 import os
 from pathlib import Path, PurePosixPath
 from frag_api.errors import PolicyRejectedError, RagIndexNotReadyError, RagIndexStaleError
@@ -13,6 +12,15 @@ from frag_api.services.runtime_policy import redact
 
 EXCLUDED = {"node_modules", "dist", "venv", "agents.md", "agents.override.md", "settings.json", "chatlanguagemodels.json",
     "fc.env", "private", "personal-review", "finance-captures"}
+INDEX_FORMAT = PARSER_VERSION + "/markdown-hierarchy-v2"
+
+
+def _document_id(relative):
+    return fingerprint(relative.casefold())[:24]
+
+
+def _evidence_id(parent_id, revision):
+    return fingerprint({"parent": parent_id, "revision": revision})[:24]
 
 
 class SourceIndex:
@@ -60,9 +68,8 @@ class SourceIndex:
         files = {}
         if self.included is not None:
             for relative in self.included:
-                metadata, _ = self.sources.read_snapshot(relative)
-                files[relative] = metadata.sha256
-            parser = PARSER_VERSION + "/markdown-hierarchy-v2" + ("/tex-lines-v1" if any(
+                files[relative] = self.sources.read_snapshot(relative)[0].sha256
+            parser = INDEX_FORMAT + ("/tex-lines-v1" if any(
                 Path(value).suffix.lower() == ".tex" for value in files) else "")
             return {"scope": self.scope, "parserVersion": parser, "files": files}
         for directory, folders, names in os.walk(self.sources.root, followlinks=False):
@@ -73,22 +80,12 @@ class SourceIndex:
                 relative = path.relative_to(self.sources.root)
                 if self.excluded(relative) or path.suffix.lower() not in SUPPORTED or path.suffix.lower() == ".tex" or self.sources._is_reparse_point(path):
                     continue
-                metadata, _ = self.sources.read_snapshot(relative.as_posix())
-                files[relative.as_posix()] = metadata.sha256
-        return {"scope": self.scope, "parserVersion": PARSER_VERSION + "/markdown-hierarchy-v2", "files": files}
+                files[relative.as_posix()] = self.sources.read_snapshot(relative.as_posix())[0].sha256
+        return {"scope": self.scope, "parserVersion": INDEX_FORMAT, "files": files}
 
-    def saved_manifest(self):
-        if not self.repository.path.exists():
-            raise RagIndexNotReadyError()
-        with self.repository._connect() as db:
-            row = db.execute("SELECT value FROM rag_meta WHERE key='manifest'").fetchone()
-        if row is None:
-            raise RagIndexNotReadyError()
-        return json.loads(row[0])
-
-    def ready(self):
-        saved = self.saved_manifest()
-        if saved != self.manifest():
+    def ready(self, expected=None):
+        saved = self.repository.saved_manifest()
+        if saved != self.manifest() or (expected is not None and saved != expected):
             raise RagIndexStaleError()
         return saved
 
@@ -110,16 +107,17 @@ class SourceIndex:
             parsed = self.sources.parse(relative)
             if parsed.source.sha256 != revision:
                 raise RagIndexStaleError()
-            document_id = fingerprint(relative.casefold())[:24]
+            document_id = _document_id(relative)
             documents.append(IndexDocument(document_id, self.profile.id, self.profile.id, revision))
             for item in parsed.sections:
                 parent_id = fingerprint({"document": document_id, "locator": item.locator.id})[:24]
                 text = redact(item.text)
-                section = MarkdownSection(parent_id, item.locator.id, item.locator.label, item.locator.label, text)
-                parents.append(IndexParent(parent_id, document_id, item.locator.id, item.locator.label, item.locator.label, text))
+                label = redact(item.locator.label)
+                section = MarkdownSection(parent_id, item.locator.id, label, label, text)
+                parents.append(IndexParent(parent_id, document_id, item.locator.id, label, label, text))
                 for child in children_for(section):
                     chunk_id = fingerprint({"parent": parent_id, "ordinal": child.ordinal})[:24]
-                    chunks.append(IndexChunk(chunk_id, document_id, self.profile.id, item.locator.id, item.locator.label,
+                    chunks.append(IndexChunk(chunk_id, document_id, self.profile.id, item.locator.id, label,
                         child.ordinal, child.text, fingerprint(child.text), parent_id, " ".join(search_terms(child.text))))
         if manifest != self.manifest():
             raise RagIndexStaleError()
@@ -127,7 +125,7 @@ class SourceIndex:
         return self.status()
 
     def identity(self, relative, revision):
-        return SourceIdentity(kind="local_file", namespace="native-local-v1/" + fingerprint({"scope": self.scope, "hash": revision}), resourceId=fingerprint(relative.casefold())[:24])
+        return SourceIdentity(kind="local_file", namespace="native-local-v1/" + fingerprint({"scope": self.scope, "hash": revision}), resourceId=_document_id(relative))
 
     def scope_bindings(self, manifest):
         return [SourceBinding(identity=self.identity(relative, revision), revision=revision, parserVersion=manifest["parserVersion"], locatorIds=("scope",), evidenceIds=("scope",)) for relative, revision in manifest["files"].items()]
@@ -141,33 +139,40 @@ class SourceIndex:
         snapshot, hits, parents = self.repository.search_snapshot(expression, top_k)
         if snapshot.index_revision != fingerprint(manifest):
             raise RagIndexStaleError()
-        relative_by_id = {fingerprint(path.casefold())[:24]: path for path in manifest["files"]}
+        relative_by_id = {_document_id(path): path for path in manifest["files"]}
         evidence, bindings = [], []
-        for parent_id in dict.fromkeys(hit.parent_id for hit in hits):
+        for hit in hits:
+            parent_id = hit.parent_id
             parent = parents[parent_id]
             relative = relative_by_id[parent.document_id]
             revision = manifest["files"][relative]
-            hit = next(item for item in hits if item.parent_id == parent_id)
             position = max(0, parent.text.find(hit.text.partition("\n")[2]))
             start = max(0, position - 400)
             text = parent.text[start:start + 2200]
-            evidence_id = fingerprint({"parent": parent_id, "revision": revision})[:24]
+            evidence_id = _evidence_id(parent_id, revision)
             evidence.append({"evidenceId": evidence_id, "sourceId": self.profile.id, "locatorId": parent.locator_id,
                 "locatorLabel": parent.locator_label, "text": text,
                 "relativePath": relative, "parentId": parent_id, "windowed": start > 0 or len(text) < len(parent.text)})
             bindings.append(SourceBinding(identity=self.identity(relative, revision), revision=revision, parserVersion=manifest["parserVersion"], locatorIds=(parent.locator_id,), evidenceIds=(evidence_id,)))
-        self.ready()
+        self.ready(expected=manifest)
         return evidence, bindings
 
     def expand(self, evidence):
-        self.ready()
+        manifest = self.ready()
+        parents = self.repository.read_parents([item["parentId"] for item in evidence], fingerprint(manifest))
+        # The displayed path may be redacted. Resolve by the document ID, and
+        # never preview refreshed content under an earlier Search evidence ID.
+        revisions = {_document_id(path): revision for path, revision in manifest["files"].items()}
         result = []
         for item in evidence:
-            parent = self.repository.parent(item["parentId"])
+            parent = parents[item["parentId"]]
+            revision = revisions.get(parent.document_id)
+            if not revision or _evidence_id(parent.parent_id, revision) != item["evidenceId"]:
+                raise RagIndexStaleError()
             position = max(0, parent.text.find(item["text"]))
             start = max(0, min(position - 1500, len(parent.text) - 8000))
             result.append({**item, "text": parent.text[start:start + 8000], "windowed": start > 0 or len(parent.text) > 8000})
-        self.ready()
+        self.ready(expected=manifest)
         return result
 
     def complete_plans(self, evidence):
@@ -175,10 +180,16 @@ class SourceIndex:
         manifest = self.ready()
         selected = {value.relative_path: value.revision for value in self.profile.confirmed_plans}
         result, bindings = [], []
-        for relative in dict.fromkeys(item["relativePath"] for item in evidence):
+        documents = {}
+        for item in evidence:
+            relative = item["relativePath"]
             revision = manifest["files"].get(relative)
             if not revision or selected.get(relative) != revision or Path(relative).suffix.lower() not in {".md", ".txt"}:
                 raise PolicyRejectedError()
+            if _evidence_id(item["parentId"], revision) != item["evidenceId"]:
+                raise RagIndexStaleError()
+            documents[relative] = revision
+        for relative, revision in documents.items():
             metadata, data = self.sources.read_snapshot(relative)
             if metadata.sha256 != revision:
                 raise RagIndexStaleError()
@@ -190,5 +201,5 @@ class SourceIndex:
                 "windowed": False, "role": "confirmed_plan", "planRevision": revision})
             bindings.append(SourceBinding(identity=identity, revision=revision, parserVersion=manifest["parserVersion"],
                 locatorIds=("document",), evidenceIds=(key,)))
-        self.ready()
+        self.ready(expected=manifest)
         return result, bindings

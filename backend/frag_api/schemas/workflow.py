@@ -31,26 +31,6 @@ class EvidenceReference(SafeModel):
     required_evidence_ids: tuple[EvidenceId, ...] = Field(alias="requiredEvidenceIds", min_length=1, max_length=10)
 
 
-class SyntheticContext(SafeModel):
-    """Model-free test assertions, never an FC financial contract or outbound approval."""
-    evidence: tuple[EvidenceReference, ...] = Field(default=(), max_length=10)
-    plan_revision: Digest | None = Field(default=None, alias="planRevision")
-    plan_evidence: EvidenceReference | None = Field(default=None, alias="planEvidence")
-    constraints_revision: Digest | None = Field(default=None, alias="constraintsRevision")
-    financial_foundation_complete: bool = Field(default=False, alias="financialFoundationComplete", strict=True)
-    economic_evidence: EvidenceReference | None = Field(default=None, alias="economicEvidence")
-    missing_economic_facts: tuple[Literal["cash_stocks", "liability_balances", "dated_obligations"], ...] = Field(
-        default=("cash_stocks", "liability_balances", "dated_obligations"), alias="missingEconomicFacts", max_length=3)
-
-
-class CheckResult(SafeModel):
-    evidence: Literal["passed", "failed", "unknown"]
-    numbers: Literal["passed", "failed", "unknown"]
-    constraints: Literal["passed", "failed", "unknown"]
-    reasoning: Literal["passed", "failed", "unknown"]
-    suitability: Literal["passed", "failed", "unknown"]
-
-
 class BudgetSnapshot(SafeModel):
     input_tokens: int = Field(alias="inputTokens", ge=0, strict=True)
     output_tokens: int = Field(alias="outputTokens", ge=0, strict=True)

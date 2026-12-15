@@ -76,12 +76,14 @@ class ContextSourceService:
             metadata = self._metadata(path, stat=before)
             if metadata.status != "ready":
                 raise ContextSourceError("File is unavailable for parsing.")
-            data = handle.read(MAX_FILE_BYTES + 1)
+            # The checked size is already bounded. Probe one byte past it for
+            # growth without allocating the full 20 MiB limit for every file.
+            data = handle.read(before.st_size + 1)
             after = os.fstat(handle.fileno())
-        fields = ("st_size", "st_mtime_ns", "st_ctime_ns", "st_ino", "st_dev")
-        if len(data) > MAX_FILE_BYTES or any(getattr(before, field) != getattr(after, field) for field in fields):
+        fields = ("st_size", "st_mtime_ns", "st_ctime_ns", "st_ino", "st_dev", "st_nlink")
+        if len(data) != before.st_size or any(getattr(before, field) != getattr(after, field) for field in fields):
             raise ContextSourceError("Source changed during snapshot capture.")
-        return metadata.model_copy(update={"size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}), data
+        return metadata.model_copy(update={"sha256": hashlib.sha256(data).hexdigest()}), data
 
     def _resolve(self, relative_path: str) -> Path:
         raw = Path(relative_path)

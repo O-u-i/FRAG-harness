@@ -13,7 +13,7 @@ from frag_api.schemas.plugin import PUBLISHED_LIVING_BALANCE
 from frag_api.schemas.governance import SourceBinding, SourceIdentity
 from frag_api.services.memory_service import MemoryService
 from frag_api.services.source_index import SourceIndex
-from frag_api.services.runtime_policy import redact_value
+from frag_api.services.runtime_policy import ordered_secrets, redact_value
 
 MAX_PACK_BYTES = 16 * 1024
 PREVIEW_SECONDS, MAX_PENDING = 300, 32
@@ -43,11 +43,11 @@ def omit_evidence(pack, omitted):
 
 
 class EvidenceTools:
-    def __init__(self, repository, index_root: Path, fc=None):
+    def __init__(self, repository, index_root: Path, fc=None, *, redaction_secrets=()):
         self.repository = repository
         self.index_root = Path(index_root)
         self.fc = fc
-        self.redaction_secrets = (fc.secret,) if fc else ()
+        self.redaction_secrets = ordered_secrets(*redaction_secrets, fc.secret) if fc else redaction_secrets
         self._pending = {}
         self._lock = RLock()
         self.memory = MemoryService(self)
@@ -156,7 +156,7 @@ class EvidenceTools:
     def prepare(self, tool, request, profile, evidence, bindings, scope, *, query="", discovery=None, required=None,
                 fc_binding=None, fc_snapshot=None, secrets=()):
         common_secrets = self.redaction_secrets
-        secrets = (*common_secrets, *secrets)
+        secrets = ordered_secrets(*common_secrets, *secrets) if secrets else common_secrets
         run_id = uuid4().hex
         memory = [] if discovery is not None else self.memory.select(profile.selected_memory, scope)
         pack = {"runId": run_id, "query": query, "evidence": evidence, "requiredEvidenceIds": required or [],

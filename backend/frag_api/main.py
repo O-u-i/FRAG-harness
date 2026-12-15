@@ -19,9 +19,9 @@ from frag_api.schemas import memory as m
 from frag_api.schemas.native import SourceProfile, SearchInput, ReadInput, FcInput, CompleteInput, ToolRun, RunLookupInput, PlanConfirmationInput
 from frag_api.services.context_source_service import ContextSourceError
 from frag_api.services.evidence_tools import EvidenceTools, PREVIEW_SECONDS
-from frag_api.services.runtime_policy import redact_value
+from frag_api.services.runtime_policy import ordered_secrets, redact_value
 
-VERSION = "1.16.0"
+VERSION = "1.17.0"
 ERROR_CODES = {
     errors.PolicyRejectedError: (403, "POLICY_REJECTED"),
     errors.RuntimeConflictError: (409, "REVISION_CONFLICT"),
@@ -52,7 +52,7 @@ def create_app(state: Path, secret: str, *, installation: Path | None = None, ch
         fc_state = ('connected' if fc else 'connection_required') if allow_finance_core and _checked_package(state / 'plugins', 'finance-core') else 'not_installed_or_disabled'
     except (errors.PluginValidationError, OSError, ValueError):
         fc, fc_state = None, "connection_required"
-    tools = EvidenceTools(store, state / "rag/native", fc)
+    tools = EvidenceTools(store, state / "rag/native", fc, redaction_secrets=(secret,))
     workflows = WorkflowStore(store)
     expiry_timers = {}
     selection_nonce = uuid4().hex
@@ -151,9 +151,7 @@ def create_app(state: Path, secret: str, *, installation: Path | None = None, ch
             raise ValueError()
         if action == "overview" and not body:
             tools.expire_previews()
-            memory = tools.memory.records()
-            with store.connection() as db:
-                records = [{**item.model_dump(by_alias=True), "legacyReadOnly": not bool(db.execute("SELECT 1 FROM tool_runs WHERE id=?", (item.provenance_run_id,)).fetchone())} for item in memory]
+            records = tools.memory.overview()
             state_label = fc_state
             if tools.fc is not None:
                 try:
@@ -168,7 +166,7 @@ def create_app(state: Path, secret: str, *, installation: Path | None = None, ch
         if action == 'fc-connection-import' and set(body) == {'configuration'}:
             candidate, options = import_configuration(state, body['configuration'])
             tools.fc = candidate
-            tools.redaction_secrets = tuple(dict.fromkeys((*tools.redaction_secrets, candidate.secret)))
+            tools.redaction_secrets = ordered_secrets(*tools.redaction_secrets, candidate.secret)
             return connection_metadata(candidate, options)
         if action == 'fc-connection-check' and not body:
             if tools.fc is None:

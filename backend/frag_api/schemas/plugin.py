@@ -110,7 +110,13 @@ class FcConnectionCatalog(PluginModel):
     selectedRecordIds: list[str] = Field(max_length=10)
 
     @model_validator(mode='after')
-    def unique_items(self):
+    def check_catalog(self):
         if len({item.id for item in self.items}) != len(self.items):
             raise ValueError('Financial item IDs must be distinct.')
+        # A matching segment label alone cannot grant a whole-Journal or whole-Vault report.
+        mode = self.readGrant.mode
+        for item in self.items:
+            if item.kind == 'report' and (mode == 'living' or
+                    (mode == 'investment' and item.id == 'report:economic-evidence')):
+                raise ValueError('Report outside the FC read grant.')
         return self

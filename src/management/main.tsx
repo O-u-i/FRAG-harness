@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { MemoryPanel, type Memory } from './memory';
-import { FinanceCoreFields, draftFcSelection, validateFcSelection, type FcCatalog, type FcSelection } from './finance-core';
-import { RunSummary, RunDetails, formatLocalTime, type Run } from './runs';
+import { FinanceCoreFields, draftFcSource, validateFcSelection, type FcCatalog, type FcSelection } from './finance-core';
+import { RunCard, formatLocalTime, type Run } from './runs';
 import { WorkflowReceipts, type WorkflowReceipt } from './workflows';
 import { codexReview, request, viewState } from './client';
 import { Help } from './help';
@@ -26,9 +26,10 @@ function App() {
   const [page,setPage] = useState<Page>((window as Window & {FRAG_INITIAL_PAGE?:Page}).FRAG_INITIAL_PAGE || 'settings');
   const [appearance,setAppearance] = useState(false);
   const [data,setData] = useState<Overview>();
-  const initialFC = useRef((window as Window & {FRAG_INITIAL_SOURCE_ID?:string}).FRAG_INITIAL_SOURCE_ID==='finance-core');
-  const [source,setSource] = useState<Source>(initialFC.current ? blankFC : blank);
-  const [fcCatalog,setFcCatalog] = useState<FcCatalog|undefined>(initialCatalog);
+  const pendingFC = useRef<{catalog?:FcCatalog}|undefined>(
+    (window as Window & {FRAG_INITIAL_SOURCE_ID?:string}).FRAG_INITIAL_SOURCE_ID==='finance-core' ? {catalog:initialCatalog} : undefined);
+  const [source,setSource] = useState<Source>(pendingFC.current ? blankFC : blank);
+  const [fcCatalog,setFcCatalog] = useState<FcCatalog>();
   const [approved,setApproved] = useState(false);
   const [result,setResult] = useState<unknown>();
   const [operationResult,setOperationResult] = useState<{action:string;value:any;label?:string}>();
@@ -40,61 +41,106 @@ function App() {
   const [runSearch,setRunSearch] = useState(false);
   const [runStatus,setRunStatus] = useState('all');
   const refreshSequence = useRef(0);
+  const pageRevision = useRef(0);
   const runSearchButton = useRef<HTMLButtonElement>(null);
   const preferenceRevision = useRef(0);
   const preferenceWrites = useRef<Promise<unknown>>(Promise.resolve());
+  function openConnection(catalog?:FcCatalog) {
+    // The prior catalog must not remain usable while the new overview is pending or fails.
+    pendingFC.current={catalog};
+    setFcCatalog(undefined);setApproved(false);
+  }
   async function refresh() {
     const sequence = ++refreshSequence.current;
     try {
-      const value = await request('overview');
-      if (sequence === refreshSequence.current) {setData(value);setRefreshedAt(new Date().toISOString());
-        if(initialFC.current) {chooseFC(value,initialCatalog);initialFC.current=false;}}
-      return value as Overview;
-    } catch (e) {if(sequence===refreshSequence.current) throw e;}
-  }
-  function showPage(value:Page) {setPage(value);void refresh().catch(e=>setError(e.message));}
-  async function perform(action:string,body:unknown) {
-    setBusy(true);setError('');setNotice('');setOperationResult(undefined);
-    try {
-      const value=action==='overview'?undefined:await request(action,body);setResult(value);
-      if(['source-status','source-build','memory-recommend','memory-versions'].includes(action)) setOperationResult({action,value,label:(body as {sourceId?:string}).sourceId});
-      if(action==='source-save') {setSource(value);setNotice('Authorization saved.');}
-      const fresh=await refresh();
-      if(action.startsWith('fc-connection-') && !value.cancelled) {
-        chooseFC(fresh,value);
-        setNotice(value.approvalCurrent ? 'Connection verified. Review the current grant before changing your selection.' : 'Connection verified. Select and save your FRAG scope.');
+      const value:Overview = await request('overview');
+      if (sequence!==refreshSequence.current) return;
+      setData(value);setRefreshedAt(new Date().toISOString());
+      const catalog=pendingFC.current ? pendingFC.current.catalog : fcCatalog;
+      const staleApproval=value.fcState==='connected_selection_required' && catalog?.approvalCurrent;
+      if (value.fcState==='connection_required'||value.fcState==='not_installed_or_disabled'||staleApproval) {
+        pendingFC.current=undefined;setFcCatalog(undefined);
+        if (staleApproval) {
+          setApproved(false);setNotice('Connection changed. Check the saved connection before selecting records.');
+        }
+      } else if(pendingFC.current) {
+        setFcCatalog(catalog);
+        chooseFC(value,catalog,'connection');
+        if(catalog) setNotice(catalog.approvalCurrent ? 'Connection verified. Review the current grant before changing your selection.' : 'Connection verified. Select and save your FRAG scope.');
       }
+    } catch (e) {if(sequence===refreshSequence.current) {pendingFC.current=undefined;throw e;}}
+  }
+  function showPage(value:Page) {
+    pageRevision.current++;
+    setPage(value);setResult(undefined);setOperationResult(undefined);setApproved(false);
+    void refresh().catch(e=>setError(e.message));
+  }
+  async function perform(action:string,body:unknown) {
+    const revision=pageRevision.current;
+    setBusy(true);setError('');setNotice('');setResult(undefined);setOperationResult(undefined);
+    try {
+      const value=action==='overview'?undefined:await request(action,body);
+      if(revision===pageRevision.current) setResult(value);
+      // Index state and read-only Memory results are not part of overview.
+      if(['source-status','source-build','memory-recommend','memory-versions'].includes(action)) {
+        if(revision===pageRevision.current) setOperationResult({action,value,label:(body as {sourceId?:string}).sourceId});
+        return value;
+      }
+      if(action==='source-save') {
+        setSource(value);setNotice('Authorization saved.');
+        if(value.kind==='fc') {
+          // Keep the saved revision and its approval together even if the next overview fails.
+          setData(current=>current && {...current,sources:[...current.sources.filter(item=>item.kind!=='fc'),value]});
+          setFcCatalog(current=>current && current===fcCatalog ? {...current,approvalCurrent:value.enabled} : current);
+        }
+      }
+      if(action.startsWith('fc-connection-')) {
+        if(value.cancelled) return value;
+        openConnection(value);
+      }
+      await refresh();
       if(action==='plan-confirm') setNotice('Plan revision confirmed. Search again, then Read with requireCompletePlan: true.');
       return value;
-    } catch(e) {setError(e instanceof Error?e.message:'LOCAL_OPERATION_FAILED');}
+    } catch(e) {
+      if(action==='fc-connection-check') {setFcCatalog(undefined);setApproved(false);}
+      setError(e instanceof Error?e.message:'LOCAL_OPERATION_FAILED');
+    }
     finally {setBusy(false);}
   }
   useEffect(()=>{document.documentElement.dataset.theme=preferences.theme;document.documentElement.dataset.density=preferences.density;
     document.documentElement.dataset.motion=preferences.motion?'on':'off';viewState.write(preferences);},[preferences]);
   useEffect(()=>{const revision=preferenceRevision.current;void request('ui-preferences-read').then(value=>{if(revision===preferenceRevision.current)setPreferences(normalizePreferences(value));}).catch(()=>{});void refresh().catch(e=>setError(e.message));
+    return ()=>{refreshSequence.current++;};
+  },[]);
+  // VS Code can invalidate Runs after connection import. Its refresh must
+  // check the current approval, not the empty catalog captured at mount.
+  useEffect(()=>{
+    if(codexReview) return;
     const listener=({data:message}:MessageEvent)=>{
       if(!message) return;
-      if(['settings','runs','memory'].includes(message.page)) {showPage(message.page);
-        if(message.sourceId==='finance-core') void refresh().then(value=>chooseFC(value,message.fcCatalog)).catch(e=>setError(e.message));}
+      if(['settings','runs','memory'].includes(message.page)) {
+        if(message.sourceId==='finance-core') openConnection(message.fcCatalog);
+        showPage(message.page);
+      }
       else if(message.type==='runsChanged') void refresh().catch(e=>setError(e.message));
     };
-    window.addEventListener('message',listener);return ()=>{window.removeEventListener('message',listener);refreshSequence.current++;};
-  },[]);
-  function chooseSource(value:Source) {setSource(value);setApproved(false);}
-  function chooseFC(overview?:Overview,catalog?:FcCatalog) {
+    window.addEventListener('message',listener);return ()=>window.removeEventListener('message',listener);
+  },[fcCatalog]);
+  function chooseSource(value:Source) {pendingFC.current=undefined;setSource(value);setApproved(false);}
+  function chooseFC(overview:Overview|undefined,catalog:FcCatalog|undefined,entry:'connection'|'sidebar') {
     const current = overview?.sources.find(item=>item.id==='finance-core') || blankFC;
-    if(catalog) {
-      setFcCatalog(catalog);
-      chooseSource({...current,enabled:true,fcSelection:draftFcSelection(catalog,current.fcSelection)});
-    } else chooseSource(current);
+    chooseSource(catalog?draftFcSource(current,catalog,entry):current);
   }
   function savePreferences(value:Preferences) {preferenceRevision.current++;setPreferences(value);preferenceWrites.current=preferenceWrites.current.catch(()=>{}).then(()=>request('ui-preferences-save',value)).catch(e=>setError(e.message));}
   function changePreference<K extends keyof Preferences>(key:K,value:Preferences[K]) {savePreferences({...preferences,[key]:value});}
-  const fcValidation=source.kind==='fc'&&source.enabled?(!fcCatalog?'Check the connection before saving financial authorization.':validateFcSelection(source.fcSelection,fcCatalog)):undefined;
+  const fcValidation=source.kind==='fc'&&source.enabled?(!fcCatalog?.connectionRevision?'Check the connection before saving financial authorization.':validateFcSelection(source.fcSelection,fcCatalog)):undefined;
+  const canSave=approved&&!busy&&source.selectedMemory.length<=3&&!fcValidation;
   const sourceDirty=JSON.stringify(source)!==JSON.stringify(data?.sources.find(value=>value.id===source.id));
-  const filteredRuns=data?.runs.filter(run=>(runStatus==='all'||run.status===runStatus) && [run.id,run.tool,run.sourceId??''].some(text=>text.toLowerCase().includes(runQuery.toLowerCase())))??[];
+  const needle=runQuery.toLowerCase();
+  const filteredRuns=page==='runs'&&data ? data.runs.filter(run=>(runStatus==='all'||run.status===runStatus) &&
+    (!needle||[run.id,run.tool,run.sourceId??''].some(text=>text.toLowerCase().includes(needle)))) : [];
   return <main className="app-shell">
-    <header className="app-header"><div className="brand"><BrandMark/><div><h1>FRAG <span>1.16.0</span></h1><p className="muted">Local evidence, on your terms</p></div></div>
+    <header className="app-header"><div className="brand"><BrandMark/><div><h1>FRAG <span>1.17.0</span></h1><p className="muted">Local evidence, on your terms</p></div></div>
       <div className="toolbar header-actions">
         <button className="icon-button" title="Toggle dark / light theme" aria-label="Toggle dark / light theme" onClick={()=>changePreference('theme',(preferences.theme==='living'||preferences.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches)?'dracula':'living')}><Icon name={preferences.theme==='living'?'moon':'sun'}/></button>
         <button className="icon-button" aria-label="Appearance and preferences" title="Appearance and preferences" aria-expanded={appearance} aria-controls="appearance-panel" onClick={()=>setAppearance(!appearance)}><Icon name="sliders"/></button>
@@ -116,12 +162,12 @@ function App() {
       <LocationsPanel/>
       <div className="settings-grid"><aside className="source-sidebar" aria-label="Configured sources">
         <button className="add-source" disabled={busy} onClick={()=>chooseSource({...blank,id:'',selectedMemory:[]})}>+ Local source</button>
-        {(!codexReview || data?.fcState!=='not_installed_or_disabled')&&<button className={'source-button '+(source.kind==='fc'?'selected':'')} disabled={busy} onClick={()=>chooseSource(data?.sources.find(item=>item.id==='finance-core')||blankFC)}><span>Finance Core</span><small>{data?.fcState||'Optional connection'}</small></button>}
+        {(!codexReview || data?.fcState!=='not_installed_or_disabled')&&<button className={'source-button '+(source.kind==='fc'?'selected':'')} disabled={busy} onClick={()=>chooseFC(data,fcCatalog,'sidebar')}><span>Finance Core</span><small>{data?.fcState||'Optional connection'}</small></button>}
         {data?.sources.filter(value=>value.kind==='local').map(value=><button className={'source-button '+(source.id===value.id?'selected':'')} key={value.id} disabled={busy} onClick={()=>chooseSource(value)}><span>{value.id}<i className={'state-dot '+(value.enabled?'enabled':'')} aria-label={value.enabled?'enabled':'disabled'}/></span><small>Revision {value.revision}</small></button>)}
         {!data?.sources.some(value=>value.kind==='local')&&<p className="muted sidebar-hint">Add a folder, approve it, then build an index.</p>}
       </aside><section className="panel source-editor" aria-label="Source authorization"><div className="section-heading"><h3>{source.kind==='fc'?'Finance Core':source.id||'New local source'}</h3><span className="pill">{source.revision?'r'+source.revision:'Not saved'}</span></div>
         <p className="source-disclosure">Save the source scope here, then review each exact payload before model handoff. No automatic indexing or scope expansion.</p>
-        <form onSubmit={e=>{e.preventDefault();if(fcValidation){setError(fcValidation);return;}
+        <form onSubmit={e=>{e.preventDefault();if(!canSave)return;
           void perform('source-save',source.kind==='fc'&&source.enabled?{...source,connectionRevision:fcCatalog?.connectionRevision}:source);setApproved(false);}}>
           {source.kind==='local'?<><div className="field-grid"><label>Source ID<input required pattern="[a-z][a-z0-9-]{0,62}" value={source.id} disabled={source.revision>0||busy} onChange={e=>chooseSource({...source,id:e.target.value})}/></label><label className="check source-enabled"><input type="checkbox" disabled={busy} checked={source.enabled} onChange={e=>chooseSource({...source,enabled:e.target.checked})}/>Enabled</label></div>
             <label>Approved folder<input required placeholder="Absolute local folder path" disabled={busy} value={source.root||''} onChange={e=>chooseSource({...source,root:e.target.value,confirmedPlans:[]})}/></label>
@@ -130,7 +176,7 @@ function App() {
             </select></label>
             {source.includedPaths != null&&<label>Exact relative files (one per line, no wildcards)<textarea required disabled={busy} value={source.includedPaths.join('\n')} onChange={e=>chooseSource({...source,includedPaths:e.target.value.split('\n')})}/></label>}
             <details className="disclosure"><summary>Excluded paths <span className="muted">{source.excludedPaths.length||'None'}</span></summary><label>Relative paths, one per line<textarea value={source.excludedPaths.join('\n')} disabled={busy} onChange={e=>chooseSource({...source,excludedPaths:e.target.value.split('\n').filter(Boolean)})}/></label></details>
-          </>:<><FinanceCoreFields catalog={fcCatalog} selection={source.fcSelection} busy={busy} perform={perform} onChange={value=>chooseSource({...source,fcSelection:value})}/><label className="check"><input type="checkbox" disabled={busy} checked={source.enabled} onChange={e=>chooseSource({...source,enabled:e.target.checked,...(!e.target.checked?{fcSelection:null}:{})})}/>Enable this source</label></>}
+          </>:<><FinanceCoreFields key={fcCatalog?.connectionRevision} catalog={fcCatalog} selection={source.fcSelection} busy={busy} perform={perform} onChange={value=>chooseSource({...source,fcSelection:value})}/><label className="check"><input type="checkbox" disabled={busy} checked={source.enabled} onChange={e=>chooseSource({...source,enabled:e.target.checked,...(!e.target.checked?{fcSelection:null}:{})})}/>Enable this source</label></>}
           {source.kind==='local'&&<details className="disclosure"><summary>Confirmed plans <span className="pill">{source.confirmedPlans?.length||0}</span><Help label="Complete plan confirmation" text="Review the entire Markdown/text file, then confirm it from a completed Search in Runs. Confirmation pins its revision. Changed files require human reconfirmation; refresh alone is not confirmation. Required evidence is never truncated."/></summary>
             {source.confirmedPlans?.length?<ul className="plan-list">{source.confirmedPlans.map(plan=><li key={plan.relativePath}><strong>{plan.relativePath}</strong><code>{plan.revision}</code></li>)}</ul>:<p className="muted">Review a Search result in Runs to confirm its whole document.</p>}
             <button type="button" disabled={busy||!source.confirmedPlans?.length} onClick={()=>chooseSource({...source,confirmedPlans:[]})}>Clear confirmed plans</button>
@@ -140,7 +186,7 @@ function App() {
             {source.selectedMemory.filter(s=>{const current=data?.memory.find(m=>m.id===s.memoryId);return !current||current.version!==s.version||current.status!=='active'||!!current.conflicts.length||current.legacyReadOnly;}).map(s=><p className="notice" key={s.memoryId}>Selected Memory <code>{s.memoryId}</code> r{s.version} is unavailable, stale, conflicted or read-only. Delivery remains blocked.<button type="button" disabled={busy} onClick={()=>chooseSource({...source,selectedMemory:source.selectedMemory.filter(item=>item.memoryId!==s.memoryId)})}>Remove selection</button></p>)}
             {!data?.memory.some(m=>m.status==='active'&&!m.conflicts.length&&!m.legacyReadOnly)&&<p className="muted">No applicable reviewed Memory. Create and review it on the Memory page.</p>}<button type="button" disabled={busy||!source.selectedMemory.length} onClick={()=>chooseSource({...source,selectedMemory:[]})}>Clear selections</button>
           </details>
-          <div className="authorization-footer">{fcValidation&&<p role="status" className="notice">{fcValidation}</p>}<label className="check"><input type="checkbox" disabled={busy} checked={approved} onChange={e=>setApproved(e.target.checked)}/>I approve this exact source, plan and Memory selection.</label><div className="toolbar"><button className="primary" disabled={!approved||busy||source.selectedMemory.length>3||!!fcValidation}>Save authorization</button>{sourceDirty&&source.revision>0&&<span className="unsaved">Unsaved changes</span>}</div></div>
+          <div className="authorization-footer">{fcValidation&&<p role="status" className="notice">{fcValidation}</p>}<label className="check"><input type="checkbox" disabled={busy} checked={approved} onChange={e=>setApproved(e.target.checked)}/>I approve this exact source, plan and Memory selection.</label><div className="toolbar"><button className="primary" disabled={!canSave}>Save authorization</button>{sourceDirty&&source.revision>0&&<span className="unsaved">Unsaved changes</span>}</div></div>
         </form>
         {source.kind==='local'&&source.revision>0&&<div className="toolbar index-actions"><button disabled={busy||sourceDirty} onClick={()=>void perform('source-status',{sourceId:source.id})}>Check index</button><button disabled={busy||sourceDirty} onClick={()=>void perform('source-build',{sourceId:source.id})}>Build / Refresh index</button></div>}
       </section></div>
@@ -148,7 +194,8 @@ function App() {
     {page==='runs'&&<><section className="panel"><div className="section-heading"><div><h2>Tool Runs<Help label="What Runs capture" text="FRAG tool inputs, finalized results, revisions and errors only. No native chat history, final answer or citation acceptance is captured."/></h2><p className="muted" role="status">{data?data.runs.length+' recorded; updated '+formatLocalTime(refreshedAt):'Loading Runs…'}</p></div><div className="toolbar"><select aria-label="Filter Run status" value={runStatus} onChange={e=>setRunStatus(e.target.value)}>{['all','completed','failed','cancelled','interrupted','prepared'].map(status=><option key={status} value={status}>{status==='all'?'All statuses':status}</option>)}</select><button ref={runSearchButton} className="icon-button" aria-label="Search Runs" aria-expanded={runSearch} onClick={()=>{setRunSearch(!runSearch);setRunQuery('');}}><Icon name="search"/></button></div></div>
       {runSearch&&<label className="compact-search">Find by Run, tool or source<input type="search" autoFocus value={runQuery} onChange={e=>setRunQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){setRunSearch(false);setRunQuery('');runSearchButton.current?.focus();}}}/></label>}
       {!filteredRuns.length&&<div className="empty-state"><Icon name="runs"/><h3>{data?.runs.length?'No matching Runs':'Your evidence trail starts here'}</h3><p>Invoke an enabled FRAG tool in native Chat, then inspect its returned evidence here.</p></div>}
-      {filteredRuns.slice(0,preferences.runLimit).map(run=><details className="run-card" key={run.id}><RunSummary run={run} runs={data!.runs}/><RunDetails run={run} busy={busy} onConfirmPlan={data!.sources.some(profile=>profile.id===run.sourceId&&profile.kind==='local'&&profile.enabled&&profile.revision===run.sourceRevision)?evidenceId=>void perform('plan-confirm',{runId:run.id,evidenceId,confirmed:true}):undefined}/></details>)}
+      {filteredRuns.slice(0,preferences.runLimit).map(run=><RunCard key={run.id} run={run} runs={data!.runs} busy={busy}
+        onConfirmPlan={data!.sources.some(profile=>profile.id===run.sourceId&&profile.kind==='local'&&profile.enabled&&profile.revision===run.sourceRevision)?evidenceId=>void perform('plan-confirm',{runId:run.id,evidenceId,confirmed:true}):undefined}/>)}
       {filteredRuns.length>preferences.runLimit&&<p className="muted">Showing {preferences.runLimit} of {filteredRuns.length}. Change Visible Runs in preferences.</p>}</section>{!!data?.workflowReceipts.length&&<details className="panel workflow-disclosure"><summary>Historical workflow receipts <span className="pill">{data.workflowReceipts.length}</span></summary><WorkflowReceipts receipts={data.workflowReceipts}/></details>}</>}
     {page==='memory'&&<section className="panel memory-page"><MemoryPanel runs={data?.runs??[]} records={data?.memory??[]} busy={busy} perform={perform}/></section>}
     <OperationResult result={operationResult}/>

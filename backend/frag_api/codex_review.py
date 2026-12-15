@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
+import logging
 from time import monotonic
 from uuid import uuid4
 
@@ -30,10 +31,11 @@ class CodexReviews:
         self.open = {}
         self.active = 0
         self.revision = 0
-        self.preparing = set()
+        self.detached = set()
 
     async def drain(self):
-        await asyncio.gather(*self.preparing, return_exceptions=True)
+        # Host handlers have exited. Keep the database lease until their threads stop.
+        await asyncio.gather(*self.detached, return_exceptions=True)
 
     def current(self, run_id):
         review = self.open.get(run_id)
@@ -56,25 +58,33 @@ class CodexReviews:
             raise PolicyRejectedError()
         review.decision.set_result(approve)
 
-    def fail_late_preparation(self, task, status, code):
-        if not task.cancelled() and task.exception() is None:
-            self.tools.finish_without_pack(task.result()["runId"], status, code, missing_ok=True)
+    def _finish_worker(self, task, run_id, status, code):
+        self.detached.discard(task)
+        # Consume late exceptions without logging thread results or private details.
+        failed = task.cancelled() or task.exception() is not None
+        if run_id is not None:
+            return  # Revalidation cannot release a cancelled invocation.
+        if not failed:
+            try:
+                self.tools.finish_without_pack(task.result()["runId"], status, code, missing_ok=True)
+            except Exception:
+                # An unhandled callback error would include the task's evidence pack.
+                logging.getLogger(__name__).error("FRAG review cleanup failed.")
+        self.revision += 1
 
     async def invoke(self, name, value, *, caller_open):
-        if self.active >= MAX_PENDING or len(self.preparing) >= MAX_PENDING:
+        if self.active + len(self.detached) >= MAX_PENDING:
             raise PolicyRejectedError()
         self.active += 1
         run_id = None
         deadline = monotonic() + self.timeout
         status, code = "failed", "TOOL_RESULT_FAILED"
         action = {"frag_search": self.tools.search, "frag_read": self.tools.read, "frag_fc_read": self.tools.fc_read}[name]
-        prepare = asyncio.create_task(asyncio.to_thread(action, value))
-        self.preparing.add(prepare)
-        prepare.add_done_callback(self.preparing.discard)
+        worker = asyncio.create_task(asyncio.to_thread(action, value))
         try:
             async with asyncio.timeout(self.timeout):
                 try:
-                    pack = await asyncio.shield(prepare)
+                    pack = await asyncio.shield(worker)
                 except Exception as error:
                     self.tools.repository.save(ToolRun(id=uuid4().hex, tool=name, input={},
                         status="failed", createdAt=datetime.now(timezone.utc).isoformat(),
@@ -91,8 +101,9 @@ class CodexReviews:
                 if not await decision:
                     status, code = "cancelled", None
                     return None
-                release = await asyncio.to_thread(self.tools.check_completion,
-                    CompleteInput(runId=run_id, approvedDigest=digest))
+                worker = asyncio.create_task(asyncio.to_thread(self.tools.check_completion,
+                    CompleteInput(runId=run_id, approvedDigest=digest)))
+                release = await asyncio.shield(worker)
                 if monotonic() >= deadline:
                     raise TimeoutError()
                 if canonical_json(release[1].pack) != payload:
@@ -117,12 +128,15 @@ class CodexReviews:
             raise
         finally:
             self.active -= 1
-            self.revision += 1
-            if run_id:
+            # Cancelling an await cannot stop a running thread. Keep its slot and
+            # observe the result, but never defer a decision or release to it.
+            if not worker.done():
+                self.detached.add(worker)
+                worker.add_done_callback(lambda task: self._finish_worker(task, run_id, status, code))
+            else:
+                self._finish_worker(worker, run_id, status, code)
+            if run_id is not None:
+                self.revision += 1
                 self.open.pop(run_id, None)
                 if status != "completed":
                     self.tools.finish_without_pack(run_id, status, code, missing_ok=True)
-            elif not prepare.done():
-                prepare.add_done_callback(lambda task: self.fail_late_preparation(task, status, code))
-            else:
-                self.fail_late_preparation(prepare, status, code)

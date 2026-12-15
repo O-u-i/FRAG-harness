@@ -6,7 +6,7 @@ import pytest
 from test_recommendation_workflow import workflow_fixture, assert_isolated, PASSED
 from test_required_evidence import tools as fc_tools, approve_fc
 
-from frag_api.services.recommendation_workflow import SyntheticRecommendationWorkflow
+from synthetic.recommendation_workflow import SyntheticRecommendationWorkflow
 from frag_api.schemas.native import PlanConfirmationInput, SearchInput, ReadInput, CompleteInput, SourceProfile, FcInput
 from frag_api.schemas.workflow import EvidenceReference
 

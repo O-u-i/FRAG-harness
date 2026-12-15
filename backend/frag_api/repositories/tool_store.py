@@ -18,11 +18,15 @@ class ToolStore:
             db.execute("CREATE TABLE IF NOT EXISTS tool_runs (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS fc_approval (id INTEGER PRIMARY KEY CHECK (id=1), binding TEXT NOT NULL)")
             # No external requests are replayed. These are only unfinished local deliveries.
-            for key, body in db.execute("SELECT id,record FROM tool_runs").fetchall():
+            # Validate every row but never materialize all historical packs at
+            # startup. Finish the read cursor before updating the same table.
+            interrupted = []
+            for key, body in db.execute("SELECT id,record FROM tool_runs"):
                 run = ToolRun.model_validate_json(body)
                 if run.status == "prepared":
-                    db.execute("UPDATE tool_runs SET record=? WHERE id=?", (self.safe_run(
-                        run.model_copy(update={"status": "interrupted"})).model_dump_json(by_alias=True), key))
+                    safe = self.safe_run(run.model_copy(update={"status": "interrupted"}))
+                    interrupted.append((safe.model_dump_json(by_alias=True), key))
+            db.executemany("UPDATE tool_runs SET record=? WHERE id=?", interrupted)
 
     def close(self):
         self._lease.__exit__(None, None, None)

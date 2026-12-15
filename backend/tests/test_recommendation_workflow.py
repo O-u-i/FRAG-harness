@@ -15,9 +15,10 @@ from frag_api.repositories.workflow_store import WorkflowStore
 from frag_api.request_spec import canonical_json, fingerprint
 from frag_api.schemas.native import CompleteInput, FcInput, ReadInput, SearchInput, SourceProfile
 from frag_api.schemas.memory import MemoryCandidateRequest
-from frag_api.schemas.workflow import CheckResult, EvidenceReference, SyntheticContext, WorkflowReceipt
-from frag_api.services.recommendation_workflow import PrivateCandidate, SyntheticRecommendationWorkflow
-from frag_api.services.workflow_budget import BudgetRejected, SyntheticTariff, WorkflowBudget
+from frag_api.schemas.workflow import EvidenceReference, WorkflowReceipt
+from synthetic.checks import CheckResult, SyntheticContext
+from synthetic.recommendation_workflow import PrivateCandidate, SyntheticRecommendationWorkflow
+from synthetic.workflow_budget import BudgetRejected, SyntheticTariff, WorkflowBudget
 
 
 class Clock:

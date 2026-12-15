@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Help } from './help';
 type Evidence = {evidenceId:string;locatorId:string;locatorLabel?:string;relativePath?:string;sourceUri?:string;text:string;windowed?:boolean;role?:string;planRevision?:string};
 type Background = {memoryId:string;version:number;contentVersion?:number;text:string;general:boolean};
@@ -17,7 +18,7 @@ export function formatLocalTime(value:string) {
 }
 
 export function RunSummary({run,runs}:{run:Run;runs:Run[]}) {
-  const parent = runs.find(value=>value.id===run.input?.searchRunId);
+  const parent = run.input?.searchRunId ? runs.find(value=>value.id===run.input?.searchRunId) : undefined;
   const query = run.pack?.query ?? run.input?.query ?? parent?.pack?.query ?? parent?.input?.query;
   return <summary>
     <span className="run-heading">{run.tool} · {run.status} · <time dateTime={run.createdAt} title={run.createdAt}>{formatLocalTime(run.createdAt)}</time></span>
@@ -29,7 +30,17 @@ export function RunSummary({run,runs}:{run:Run;runs:Run[]}) {
   </summary>;
 }
 
-export function RunDetails({run,onConfirmPlan,busy=false}:{run:Run;onConfirmPlan?:(evidenceId:string)=>void;busy?:boolean}) {
+type RunDetailsProps={run:Run;onConfirmPlan?:(evidenceId:string)=>void;busy?:boolean};
+
+export function RunCard({runs,...details}:RunDetailsProps & {runs:Run[]}) {
+  const [expanded,setExpanded]=useState(false);
+  return <details className="run-card" onToggle={event=>setExpanded(event.currentTarget.open)}>
+    <RunSummary run={details.run} runs={runs}/>
+    {expanded&&<RunDetails {...details}/>}
+  </details>;
+}
+
+export function RunDetails({run,onConfirmPlan,busy=false}:RunDetailsProps) {
   const evidence = run.pack?.evidence ?? [], memory = run.pack?.memoryBackground ?? [];
   const files = new Set(evidence.map(item=>item.relativePath ?? item.sourceUri).filter(Boolean)).size;
   const omitted = run.pack?.budget?.omittedEvidenceIds ?? [];

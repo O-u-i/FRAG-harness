@@ -28,6 +28,11 @@ try {
     $allocator = Join-Path $scripts 'maintain-tmp.ps1'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-FRAG-Codex.ps1') -Destination $entry
     Copy-Item -LiteralPath $maintenance -Destination $allocator
+    $pinDir = New-Item -ItemType Directory -Path (Join-Path $fixture 'backend/frag_api')
+    $pinFile = Join-Path $pinDir.FullName 'fc_reader.py'
+    $reader = Join-Path $members 'synthetic-reader.zip'
+    Set-Content -LiteralPath $reader -Value 'Synthetic reader bytes only'
+    $readerDigest = (Get-FileHash -LiteralPath $reader).Hash.ToLowerInvariant()
 
     $stubs = [ordered]@{
         "frag-host-$version.zip" = @'
@@ -58,6 +63,13 @@ Set-Content -LiteralPath (Join-Path $Project 'Open-FRAG-Review.ps1') -Value 'thr
         $archive = Join-Path $packages $name
         Compress-Archive -LiteralPath $member -DestinationPath ($archive + '.zip')
         Move-Item -LiteralPath ($archive + '.zip') -Destination $archive
+        if ($name -eq "frag-host-$version.zip") {
+            $hostZip = [IO.Compression.ZipFile]::Open($archive, 'Update')
+            try {
+                $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                    $hostZip, $reader, 'resources/finance-core/finance-core-frag-plugin-v1.2.3.zip')
+            } finally { $hostZip.Dispose() }
+        }
         "$((Get-FileHash -LiteralPath $archive).Hash)  $name"
     }
     $manifest = Join-Path $packages 'SHA256SUMS'
@@ -79,6 +91,13 @@ Set-Content -LiteralPath (Join-Path $Project 'Open-FRAG-Review.ps1') -Value 'thr
         Expect-Failure { & $entry -PackageDir $packages } 'Install and register the Windows Codex desktop app'
     }
     if (Test-Path -LiteralPath $runs) { throw 'Missing desktop prerequisite created an installation run.' }
+
+    @('FC_VERSION = "1.2.2"', ('FC_ARCHIVE_SHA256 = "' + $readerDigest + '"')) | Set-Content -LiteralPath $pinFile
+    Expect-Failure { & $entry -PackageDir $packages -EnableFinanceCore } 'reader pinned by this checkout'
+    @('FC_VERSION = "1.2.3"', ('FC_ARCHIVE_SHA256 = "' + ('0' * 64) + '"')) | Set-Content -LiteralPath $pinFile
+    Expect-Failure { & $entry -PackageDir $packages -EnableFinanceCore } 'reader SHA-256 mismatch'
+    if (Test-Path -LiteralPath $runs) { throw 'Reader mismatch allocated an installation run.' }
+    @('FC_VERSION = "1.2.3"', ('FC_ARCHIVE_SHA256 = "' + $readerDigest + '"')) | Set-Content -LiteralPath $pinFile
 
     # Exercise the real allocation branch at a smaller ceiling without writing a large fixture.
     $scriptText = Get-Content -LiteralPath $allocator -Raw

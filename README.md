@@ -1,4 +1,4 @@
-# FRAG-harness 1.16.0
+# FRAG-harness 1.17.0
 
 <img src="docs/images/frag-logo.png" alt="FRAG-harness logo: glowing gold fragments and the FRAGMENTS wordmark on black" width="208">
 
@@ -10,7 +10,7 @@ human-reviewed Memory. It does not run a separate chat or manage model credentia
 [![Original code: MIT](https://img.shields.io/badge/original_code-MIT-blue.svg)](LICENSE)
 [![GitHub repository](https://img.shields.io/badge/GitHub-FRAG--harness-181717?logo=github)](https://github.com/O-u-i/FRAG-harness)
 
-[Quick start](#first-install) · [First search](#usage) · [VS Code rollback](integrations/vscode/README.md)
+[Quick start](#first-install) · [First search](#usage) · [VS Code setup](integrations/vscode/README.md)
 
 [Issues](https://github.com/O-u-i/FRAG-harness/issues) · [Pull requests](https://github.com/O-u-i/FRAG-harness/pulls)
 
@@ -18,14 +18,14 @@ human-reviewed Memory. It does not run a separate chat or manage model credentia
 
 | Host | FRAG version | Status |
 | --- | --- | --- |
-| Windows Codex desktop | `v1.16.0` | Primary integration for new development. The desktop build is an acceptance candidate; start with synthetic files. |
-| VS Code native Local Agent | `v1.16.0` | Final retained rollback build. Use the [matching 1.16.0 Host and VSIX](integrations/vscode/README.md) from the same local build. |
+| Windows Codex desktop | `v1.17.0` | Primary integration. The maintainer reports that Codex compatibility testing passed. |
+| VS Code native Local Agent | `v1.17.0` | Existing features remain available. New VS Code feature development is paused. Use the [matching Host and VSIX](integrations/vscode/README.md) from the same build. |
 | VS Code native Local Agent | `v1.15.0` | Last VS Code-first source snapshot: [vscode-v1.15.0](https://github.com/O-u-i/FRAG-harness/tree/vscode-v1.15.0). It does not include the matching Host ZIP and VSIX; see the tagged README for build instructions. |
 
-VS Code-specific development, releases, and documentation updates end after
-`v1.16.0`. The adapter code and rollback guide remain available. Retirement
-does not uninstall VS Code, move its data, or waive the
-[Codex desktop acceptance gate](integrations/codex/README.md#windows-desktop-gate).
+The compatibility report does not identify a specific Codex client build or
+certify a new installation. Check the [desktop profile and evidence handoff](integrations/codex/README.md#windows-desktop-gate)
+before using private sources. You can keep using VS Code without migrating
+its project state.
 
 ## Features
 
@@ -45,7 +45,7 @@ generate sample evidence data, write to Finance Core or run investment recommend
 | Desktop integration | Local Codex plugin with project-scoped MCP `stdio` |
 | Management | FRAG Review (Windows WebView2), React 19, TypeScript, Vite |
 | Local backend | Python 3.12, FastAPI, SQLite FTS5 |
-| Optional finance | Finance Core 3.14.0, API 3.13.0, exact-pinned official reader 1.13.0 (protocol 2) |
+| Optional finance | Finance Core 3.14.2, API 3.13.0, exact-pinned official reader 1.13.0 (protocol 2) |
 
 ## First install
 
@@ -54,14 +54,14 @@ Python 3.12, .NET Framework 4.8+, and Evergreen WebView2. See the
 [Windows setup guide](integrations/codex/README.md) for details.
 
 [Build](#development) or obtain the matching Host ZIP, Codex plugin ZIP,
-rollback VSIX, and `SHA256SUMS` in `packages/v1.16.0/`. These unsigned
+VS Code VSIX, and `SHA256SUMS` in `packages/v1.17.0/`. These unsigned
 packages are not included in a source checkout. Use the set from one trusted
 build. From the checkout root in a regular PowerShell window, run once:
 
 ```powershell
 pwsh -NoProfile -File .\integrations\codex\Install-FRAG-Codex.ps1 `
-  -PackageDir .\packages\v1.16.0 -DesktopShortcut `
-  -InstallRoot "$env:LOCALAPPDATA\FRAG\codex\1.16.0"
+  -PackageDir .\packages\v1.17.0 -DesktopShortcut `
+  -InstallRoot "$env:LOCALAPPDATA\FRAG\codex\1.17.0"
 ```
 
 If the desktop shortcut name is already in use, omit `-DesktopShortcut`
@@ -146,24 +146,32 @@ storage** shows the effective locations. Keep private state and backups
 off Git and out of shared folders. Codex does not import VS Code state,
 approvals, Memory or credentials.
 
+After updating from an earlier build, **Check index** may report a stale
+local index even if the source files have not changed. Review the source
+scope and select **Build / Refresh index**. The new index masks recognized
+credential fields in headings and search text before splitting snippets.
+This does not sanitize old Runs, backups or the original files. Do not
+authorize credential files or rely on redaction to make private data public.
+
 ## Update
 
 Use a separate versioned installation for a new build. Keep earlier
 installations and private state; do not point two installations at the same
-project database. To roll back to VS Code, first
+project database. To switch back to VS Code, first
 [disable FRAG in the Codex project](integrations/codex/README.md#cutover-and-rollback)
-and then use the retained Host, VSIX and original VS Code state. Do not
+and then use a matching Host and VSIX with the original VS Code state. Do not
 merge or copy the two state stores.
 
 ## Repository structure
 
 ```text
-backend/                 Python evidence API, Codex adapter, index, Runs and tests
+backend/frag_api/        Python evidence API, Codex adapter, index, Runs and Memory
+backend/tests/           Synthetic tests; test-only workflow helpers live in synthetic/
 src/management/          Settings, Runs, Memory and evidence review
 integrations/codex/      Local plugin and native Windows review window
-integrations/vscode/     Retained VS Code adapter and shared Host installer
+integrations/vscode/     Native VS Code adapter and shared Host installer
 scripts/                 Build, packaging and safety checks
-packages/v1.16.0/        Matching Host, local Codex plugin, rollback VSIX and checksums
+packages/v1.17.0/        Matching Host, local Codex plugin, VSIX and checksums
 docs/                    Evidence contracts and architecture
 ```
 
@@ -204,7 +212,7 @@ and the [reader's coverage and limits](docs/finance-core-plugin-handoff.md).
   or approval. Keep state outside Git and authorize the smallest source scope.
 - No financial writes, account reconstruction, production action recommendations or native chat capture.
 
-[Codex setup and troubleshooting](integrations/codex/README.md) · [Plans as evidence](docs/confirmed-plan-evidence.md) · [Memory](docs/runtime-memory.md) · [Safety](docs/recommendation-safety.md) · [Archived VS Code guide](integrations/vscode/README.md)
+[Codex setup and troubleshooting](integrations/codex/README.md) · [Plans as evidence](docs/confirmed-plan-evidence.md) · [Memory](docs/runtime-memory.md) · [Safety](docs/recommendation-safety.md) · [VS Code guide](integrations/vscode/README.md)
 
 ## Development
 
@@ -219,9 +227,27 @@ uv sync --frozen --extra codex --project backend --cache-dir .tmp/uv-cache
 npm.cmd test
 npm.cmd run test:bridge
 npm.cmd run test:security
+npm.cmd run test:tmp
 npm.cmd run test:python
 npm.cmd run build
 ```
+
+`npm run tmp:check` previews usage without deleting anything. Managed runs and
+builds automatically trim the oldest closed disposable runs when `.tmp` would
+exceed **2048 MiB**, aiming for **500 MiB or less**. Use `npm run tmp:auto`
+after unmanaged writes. Private state and unique evidence stay protected even
+if the [cleanup target](docs/tmp-workspace.md#capacity-and-cleanup) cannot be met.
+
+The default backend run skips checks that need external archives. To include
+the pinned reader and rollback tests, pass local artifacts explicitly:
+
+```powershell
+$Reader = Read-Host 'Path to the exact official finance-core-frag-plugin-v1.13.0.zip'
+$RetainedHost = Read-Host 'Path to the retained FRAG 1.13.0 Host ZIP (rollback test only)'
+pwsh -NoProfile -File scripts/test-backend.ps1 --fc-archive $Reader --legacy-host $RetainedHost
+```
+
+These are synthetic compatibility checks, not a desktop installation.
 
 To build matching artifacts, obtain the exact FC reader archive and the
 [reviewed WebView2 SDK](docs/codex-dependency-review.md). The builders verify
@@ -230,7 +256,7 @@ the pinned archives. Use the Windows .NET Framework x64 compiler:
 ```powershell
 $Reader = Read-Host 'Path to the exact official finance-core-frag-plugin-v1.13.0.zip'
 $Sdk = Read-Host 'Path to Microsoft.Web.WebView2.1.0.4370.26.nupkg'
-$Run = & ./scripts/maintain-tmp.ps1 -NewRun codex-review-build -Disposable
+$Run = & ./scripts/maintain-tmp.ps1 -NewRun codex-review-build -Disposable -ReserveMiB 8
 try {
   python -X utf8 scripts/build-codex-review.py --sdk "$Sdk" --output "$Run/review"
   if ($LASTEXITCODE -ne 0) { throw 'Review Window build failed.' }
@@ -238,7 +264,7 @@ try {
 } finally { & ./scripts/maintain-tmp.ps1 -CloseRun $Run }
 ```
 
-The default output is `packages/v1.16.0/`; use `--output-dir .tmp/packages/v1.16.0`
+The default output is `packages/v1.17.0/`; use `--output-dir .tmp/packages/v1.17.0`
 for ignored staging when you need to preserve an existing build. Use only
 matching archives and checksums for
 [installation](#first-install). Use synthetic fixtures and follow

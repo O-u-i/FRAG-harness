@@ -1,6 +1,6 @@
 {
   "name": "frag-harness",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -15,9 +15,13 @@
     "check:safety": "node scripts/check-repository-safety.mjs",
     "check:diagrams": "node scripts/check-readme-diagrams.mjs",
     "check:architecture": "npm run check:boundaries && npm run check:safety && npm run check:version && npm run check:diagrams",
+    "prebuild": "npm run tmp:auto -- -ReserveMiB 1",
     "build": "npm run check:architecture && npm run typecheck && vite build",
+    "postbuild": "npm run tmp:auto",
     "package:agents": "npm run build && python -X utf8 scripts/package-agents.py",
     "tmp:check": "pwsh -NoProfile -File scripts/maintain-tmp.ps1",
+    "tmp:auto": "pwsh -NoProfile -File scripts/maintain-tmp.ps1 -Auto",
+    "test:tmp": "pwsh -NoProfile -File scripts/maintain-tmp.test.ps1",
     "tmp:clean": "pwsh -NoProfile -File scripts/maintain-tmp.ps1 -Apply"
   },
   "dependencies": {
